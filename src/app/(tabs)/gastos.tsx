@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { Stack, useFocusEffect } from 'expo-router';
 import { BotonAgregar } from '@/components/BotonAgregar';
 import { GastoFormModal } from '@/components/GastoFormModal';
 import { useAsyncList, useDatabase } from '@/hooks/data';
@@ -33,6 +33,13 @@ export default function GastosScreen() {
   const productosLoader = useCallback(() => listProductos(), []);
   const { data: gastos, loading, error, reload } = useAsyncList<GastoConProducto>(gastosLoader);
   const { data: productos, reload: reloadProductos } = useAsyncList<Producto>(productosLoader);
+
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+      void reloadProductos();
+    }, [reload, reloadProductos]),
+  );
 
   const [modalOpen, setModalOpen] = useState(false);
 

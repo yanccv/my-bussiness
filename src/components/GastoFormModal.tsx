@@ -54,6 +54,8 @@ export function GastoFormModal({ visible, productos, onGuardarProducto, onGuarda
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const productosComprables = useMemo(() => productos.filter((p) => !p.fabricado), [productos]);
+
   const datosProducto = useMemo(
     () => ({
       productoId: producto?.id ?? '',
@@ -284,7 +286,7 @@ export function GastoFormModal({ visible, productos, onGuardarProducto, onGuarda
       <ProductoPicker
         visible={pickerOpen}
         titulo="Elegir producto"
-        productos={productos}
+        productos={productosComprables}
         productoIdActual={producto?.id ?? null}
         onSelect={setProducto}
         onClose={() => setPickerOpen(false)}
