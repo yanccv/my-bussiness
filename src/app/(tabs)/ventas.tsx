@@ -6,10 +6,13 @@ import { SlotsClienteModal } from '@/components/SlotsClienteModal';
 import { VentaFila } from '@/components/VentaFila';
 import { useAsyncData, useDatabase } from '@/hooks/data';
 import { listClientes } from '@/repositories/clientes';
+import { listAreas, listAreasPorCliente } from '@/repositories/areas';
 import { listProductos } from '@/repositories/productos';
 import { listPromociones } from '@/repositories/promociones';
 import { getSlotsClientes, setSlotsCliente, type SlotsCliente } from '@/repositories/slots';
-import { getTempCarrito, setTempCarrito, clearTempCarrito } from '@/repositories/temp';
+import { slotsVacios } from '@/services/slots';
+import { agruparClientesPorArea, type GrupoClientes } from '@/services/agrupacion';
+import { getTempCarrito, setTempCarrito, clearTempCarrito, getAreaAbierta, setAreaAbierta as persistirAreaAbierta } from '@/repositories/temp';
 import { crearVenta, saldoCliente } from '@/repositories/ventas';
 import { hoyIso } from '@/services/promociones';
 import {
@@ -31,9 +34,15 @@ interface PantallaData {
   slots: Map<string, SlotsCliente>;
   saldos: Record<string, number>;
   promociones: Record<string, PromocionDisponible>;
+  grupos: GrupoClientes[];
 }
 
-const SLOT_VACIO: SlotsCliente = [null, null, null, null, null];
+const SLOT_VACIO: SlotsCliente = slotsVacios();
+const CLAVE_SIN_AREA = '__sin_area__';
+
+type ItemLista =
+  | { kind: 'grupo'; clave: string; nombre: string; cantidad: number }
+  | { kind: 'cliente'; cliente: Cliente };
 
 export default function VentasScreen() {
   const { state } = useDatabase();
@@ -41,10 +50,12 @@ export default function VentasScreen() {
 
   const loader = useCallback(async (): Promise<PantallaData> => {
     const clientes = await listClientes();
-    const [productos, saldos, promociones] = await Promise.all([
+    const [productos, saldos, promociones, areas, pertenencias] = await Promise.all([
       listProductos(),
       Promise.all(clientes.map(async (c) => [c.id, await saldoCliente(c.id)] as const)),
       listPromociones(),
+      listAreas(),
+      listAreasPorCliente(),
     ]);
 
     const slots = await getSlotsClientes(clientes.map((c) => c.id));
@@ -65,6 +76,7 @@ export default function VentasScreen() {
       slots,
       saldos: Object.fromEntries(saldos),
       promociones: vigentes,
+      grupos: agruparClientesPorArea(clientes, areas, pertenencias),
     };
   }, [hoy]);
 
@@ -73,6 +85,7 @@ export default function VentasScreen() {
   // El tab navigator mantiene esta pantalla montada, asi que sin esto un cliente
   // o producto creado en otra pestana no aparece al volver a Ventas.
   const [carrito, setCarrito] = useState<Carrito>({});
+  const [areaAbierta, setAreaAbierta] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -81,10 +94,29 @@ export default function VentasScreen() {
         if (guardado && Object.keys(guardado).length > 0) {
           setCarrito(guardado);
         }
+        setAreaAbierta(await getAreaAbierta());
         await reload();
       })();
     }, [reload]),
   );
+
+  const items = useMemo<ItemLista[]>(() => {
+    const lista: ItemLista[] = [];
+    for (const grupo of data?.grupos ?? []) {
+      const clave = grupo.areaId ?? CLAVE_SIN_AREA;
+      lista.push({ kind: 'grupo', clave, nombre: grupo.nombre, cantidad: grupo.clientes.length });
+      if (clave === areaAbierta) {
+        for (const cliente of grupo.clientes) lista.push({ kind: 'cliente', cliente });
+      }
+    }
+    return lista;
+  }, [data, areaAbierta]);
+
+  function alternarArea(clave: string) {
+    const siguiente = areaAbierta === clave ? null : clave;
+    setAreaAbierta(siguiente);
+    void persistirAreaAbierta(siguiente);
+  }
   const [clienteConfirmando, setClienteConfirmando] = useState<Cliente | null>(null);
   const [editandoSlots, setEditandoSlots] = useState<Cliente | null>(null);
 
@@ -175,22 +207,35 @@ export default function VentasScreen() {
       ) : null}
 
       <FlatList
-        data={data?.clientes ?? []}
-        keyExtractor={(item) => item.id}
+        data={items}
+        keyExtractor={(item) => (item.kind === 'grupo' ? `g:${item.clave}` : `c:${item.cliente.id}`)}
         contentContainerStyle={(data?.clientes.length ?? 0) === 0 ? styles.emptyList : undefined}
-        renderItem={({ item }) => (
-          <VentaFila
-            cliente={item}
-            slots={data?.slots.get(item.id) ?? SLOT_VACIO}
-            cantidades={cantidadesDe(item.id)}
-            saldo={data?.saldos[item.id] ?? 0}
-            unidades={unidadesDe(item.id)}
-            onIncrement={(productoId) => incrementar(item.id, productoId)}
-            onDecrement={(productoId) => decrementar(item.id, productoId)}
-            onEditarSlots={() => setEditandoSlots(item)}
-            onConfirmar={() => setClienteConfirmando(item)}
-          />
-        )}
+        renderItem={({ item }) => {
+          if (item.kind === 'grupo') {
+            const abierto = item.clave === areaAbierta;
+            return (
+              <Pressable style={styles.grupoHeader} onPress={() => alternarArea(item.clave)}>
+                <Text style={styles.grupoChevron}>{abierto ? '▾' : '▸'}</Text>
+                <Text style={styles.grupoNombre}>{item.nombre}</Text>
+                <Text style={styles.grupoConteo}>{item.cantidad}</Text>
+              </Pressable>
+            );
+          }
+          const cliente = item.cliente;
+          return (
+            <VentaFila
+              cliente={cliente}
+              slots={data?.slots.get(cliente.id) ?? SLOT_VACIO}
+              cantidades={cantidadesDe(cliente.id)}
+              saldo={data?.saldos[cliente.id] ?? 0}
+              unidades={unidadesDe(cliente.id)}
+              onIncrement={(productoId) => incrementar(cliente.id, productoId)}
+              onDecrement={(productoId) => decrementar(cliente.id, productoId)}
+              onEditarSlots={() => setEditandoSlots(cliente)}
+              onConfirmar={() => setClienteConfirmando(cliente)}
+            />
+          );
+        }}
         ListFooterComponent={
           <View style={styles.pieFila}>
             <Text style={styles.pieTexto}>
@@ -241,6 +286,20 @@ const styles = StyleSheet.create({
   message: { padding: 24, textAlign: 'center', color: '#6b7280', fontSize: 14 },
   error: { padding: 16, color: '#b91c1c' },
   emptyList: { flexGrow: 1 },
+  grupoHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#f3f4f6',
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: '#e5e7eb',
+  },
+  grupoChevron: { fontSize: 12, color: '#6b7280', width: 14 },
+  grupoNombre: { flex: 1, fontSize: 15, fontWeight: '700', color: '#111827' },
+  grupoConteo: { fontSize: 12, color: '#6b7280' },
   pieFila: { padding: 16, gap: 8 },
   pieTexto: { fontSize: 12, color: '#9ca3af' },
   botonLimpiar: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#f3f4f6' },

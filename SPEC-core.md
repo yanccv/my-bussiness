@@ -153,7 +153,8 @@ obvios y cuestan una compilación de ~25 min cada vez que se olvidan:
 ## Reglas de Ventas (no habituales)
 
 - **Áreas de venta**: agrupaciones de clientes (grupos de compradores). Cada venta ocurre en un área concreta.
-- **UI por filas**: en pantalla Ventas, cada fila = **nombre del cliente**. A la derecha se muestran los **productos disponibles** (máx. 5 por ahora). Cada producto aparece con su **icono/imagen**.
+- **Agrupación en Ventas**: la lista se agrupa por área. Cada encabezado de área es **colapsable** y solo una área queda **abierta a la vez** (acordeón): al abrir otra se cierra la anterior. El estado (qué área está abierta) se **recuerda** localmente. Las **áreas sin clientes no se muestran**; los clientes sin ninguna área activa van a un único grupo **«Sin área»** al final. Un cliente en varias áreas aparece en cada una. Las áreas se ordenan alfabéticamente.
+- **UI por filas**: en pantalla Ventas, cada fila = **nombre del cliente** (fijo a la izquierda). A la derecha se muestran los **productos de acceso rápido** con **scroll horizontal** (hasta **10**). Cada producto aparece con su **icono/imagen**. Un cliente **nuevo** (sin slots configurados) aparece con las tarjetas **vacías**, se configuren con «editar productos».
 - **Incremento/Decremento**: toque corto sobre producto → **+1 unidad** para ese cliente en esa venta/área. Toque largo sobre producto → **-1 unidad** para ese cliente en esa venta/área.
 - **Crédito por defecto**: este flujo está pensado para **clientes con crédito**. El conteo por toques acumula cantidad vendida a ese cliente (líneas de venta) sin exigir pago inmediato en ese acto.
 - **Multi-área**: un mismo cliente puede pertenecer a **más de una área de venta**. Debe existir **registro de áreas** y permitir **asignar/agregar clientes a dichas áreas**.
@@ -165,6 +166,7 @@ obvios y cuestan una compilación de ~25 min cada vez que se olvidan:
 - `cliente_area_venta` (id o PK (cliente_id, area_venta_id), cliente_id FK, area_venta_id FK, asignado_at, created_at, updated_at) — relación N:N para permitir que un cliente esté en varias áreas
 
 ## Nota sobre UI Ventas (explicada)
-- Filas por cliente. Derecha: productos (máx 5) con icono/imagen.
+- Lista agrupada por área (acordeón, una abierta a la vez; se recuerda la última). Áreas vacías ocultas; grupo «Sin área» al final.
+- Dentro de cada área: filas por cliente. Derecha: productos (máx 10, scroll horizontal) con icono/imagen; cliente nuevo con tarjetas vacías.
 - Toque corto: +1. Toque largo: -1. Acumula por cliente en área/venta.
 - Crédito por defecto. Multi-área: cliente puede estar en varias áreas; asignación via cliente_area_venta.

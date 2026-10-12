@@ -104,7 +104,7 @@ export const pagos = sqliteTable('pagos', {
 export const cliente_slot_productos = sqliteTable('cliente_slot_productos', {
   id: text('id').primaryKey(),
   cliente_id: text('cliente_id').notNull().references(() => clientes.id),
-  slot: integer('slot').notNull(), // 0..4
+  slot: integer('slot').notNull(), // 0..9 (hasta MAX_SLOTS)
   producto_id: text('producto_id').notNull().references(() => productos.id),
   created_at: text('created_at').notNull().default(nowUtc()),
   updated_at: text('updated_at').notNull().default(nowUtc()),

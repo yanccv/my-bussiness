@@ -1,28 +1,12 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { getDb } from '@/db/client';
 import { cliente_slot_productos, productos } from '@/db/schema';
 import type { NewClienteSlotProducto, Producto } from '@/db/schema';
 import { newId, nowIsoUtc } from './base';
 import { enqueueOutbox } from './outbox';
-import { completos, MAX_SLOTS, slotsDesdeCatalogo, slotsVacios, type SlotsCliente } from '@/services/slots';
+import { completos, MAX_SLOTS, slotsVacios, type SlotsCliente } from '@/services/slots';
 
 export { MAX_SLOTS, type SlotsCliente };
-
-/**
- * Slots por defecto: los primeros MAX_SLOTS productos activos, rellenados con
- * null. El ORDER BY es obligatorio; sin el, `limit` puede devolver filas en
- * distinto orden en cada llamada y "los primeros 5" cambiaria sin motivo.
- */
-async function slotsPorDefecto(): Promise<SlotsCliente> {
-  const db = getDb();
-  const catalogo = await db
-    .select()
-    .from(productos)
-    .where(and(eq(productos.activo, true), isNull(productos.deleted_at)))
-    .orderBy(asc(productos.nombre))
-    .limit(MAX_SLOTS);
-  return slotsDesdeCatalogo(catalogo);
-}
 
 async function productosPorIds(ids: string[]): Promise<Map<string, Producto>> {
   const map = new Map<string, Producto>();
@@ -33,7 +17,7 @@ async function productosPorIds(ids: string[]): Promise<Map<string, Producto>> {
   return map;
 }
 
-/** Slots guardados del cliente; si no tiene ninguno, se usan los primeros productos del catálogo. */
+/** Slots guardados del cliente; si no tiene ninguno, la fila aparece vacia. */
 export async function getSlotsCliente(clienteId: string): Promise<SlotsCliente> {
   const db = getDb();
   const rows = await db
@@ -41,9 +25,7 @@ export async function getSlotsCliente(clienteId: string): Promise<SlotsCliente> 
     .from(cliente_slot_productos)
     .where(and(eq(cliente_slot_productos.cliente_id, clienteId), isNull(cliente_slot_productos.deleted_at)));
 
-  const guardado = rows.length > 0;
-
-  if (!guardado) return slotsPorDefecto();
+  if (rows.length === 0) return slotsVacios();
 
   const orden = new Map(rows.map((r) => [r.slot, r.producto_id]));
   const catalogo = await productosPorIds([...orden.values()]);
@@ -70,13 +52,10 @@ export async function getSlotsClientes(clienteIds: string[]): Promise<Map<string
   const idsUnicos = [...new Set([...porCliente.values()].flatMap((o) => [...o.values()]))];
   const catalogo = await productosPorIds(idsUnicos);
 
-  // Los clientes sin slots guardados usan los mismos slots por defecto que el
-  // detalle del cliente; devolverlos vacios aqui los hacia incoherentes.
-  const porDefecto = clienteIds.some((id) => !porCliente.has(id)) ? await slotsPorDefecto() : null;
-
+  // Un cliente que aun no configuro sus slots aparece con la fila vacia.
   for (const clienteId of clienteIds) {
     const orden = porCliente.get(clienteId);
-    resultado.set(clienteId, orden ? completos(catalogo, orden) : (porDefecto ?? slotsVacios()));
+    resultado.set(clienteId, orden ? completos(catalogo, orden) : slotsVacios());
   }
   return resultado;
 }

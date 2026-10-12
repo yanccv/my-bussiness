@@ -1,6 +1,8 @@
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Cliente, Producto } from '@/db/schema';
 import type { SlotsCliente } from '@/repositories/slots';
+
+const SLOT_W = 68;
 
 interface Props {
   cliente: Cliente;
@@ -33,21 +35,28 @@ export function VentaFila({ cliente, slots, cantidades, saldo, unidades, onIncre
       </View>
 
       <View style={styles.productosCol}>
-        {slots.map((producto, indice) =>
-          producto ? (
-            <SlotProducto
-              key={`${cliente.id}-${indice}-${producto.id}`}
-              producto={producto}
-              cantidad={cantidades[producto.id] ?? 0}
-              onIncrement={() => onIncrement(producto.id)}
-              onDecrement={() => onDecrement(producto.id)}
-            />
-          ) : (
-            <View key={`${cliente.id}-vacio-${indice}`} style={styles.slotVacio}>
-              <Text style={styles.slotVacioText}>+</Text>
-            </View>
-          ),
-        )}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          nestedScrollEnabled
+          contentContainerStyle={styles.productosScroll}
+        >
+          {slots.map((producto, indice) =>
+            producto ? (
+              <SlotProducto
+                key={`${cliente.id}-${indice}-${producto.id}`}
+                producto={producto}
+                cantidad={cantidades[producto.id] ?? 0}
+                onIncrement={() => onIncrement(producto.id)}
+                onDecrement={() => onDecrement(producto.id)}
+              />
+            ) : (
+              <View key={`${cliente.id}-vacio-${indice}`} style={styles.slotVacio}>
+                <Text style={styles.slotVacioText}>+</Text>
+              </View>
+            ),
+          )}
+        </ScrollView>
       </View>
     </View>
   );
@@ -110,9 +119,10 @@ const styles = StyleSheet.create({
   editarSlots: { fontSize: 10, color: '#2563eb' },
   botonConfirmar: { backgroundColor: '#111827', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, marginTop: 4 },
   botonConfirmarTexto: { color: '#ffffff', fontSize: 11, fontWeight: '700' },
-  productosCol: { flex: 1, flexDirection: 'row', gap: 6 },
+  productosCol: { flex: 1 },
+  productosScroll: { flexDirection: 'row', gap: 6, paddingRight: 4, alignItems: 'stretch' },
   slot: {
-    flex: 1,
+    width: SLOT_W,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#e5e7eb',
@@ -133,7 +143,7 @@ const styles = StyleSheet.create({
   },
   imagen: { width: '100%', height: '100%', resizeMode: 'contain' },
   slotVacio: {
-    flex: 1,
+    width: SLOT_W,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

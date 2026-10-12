@@ -1,10 +1,10 @@
 import type { Producto } from '@/db/schema';
 
-export const MAX_SLOTS = 5;
+export const MAX_SLOTS = 10;
 
 export type SlotsCliente = (Producto | null)[];
 
-/** Cinco huecos vacios: los slots siempre tienen la misma forma. */
+/** MAX_SLOTS huecos vacios: los slots siempre tienen la misma forma. */
 export function slotsVacios(): SlotsCliente {
   return Array.from({ length: MAX_SLOTS }, () => null);
 }
@@ -20,12 +20,4 @@ export function completos(catalogo: Map<string, Producto>, orden: Map<number, st
     if (producto && indice >= 0 && indice < MAX_SLOTS) slots[indice] = producto;
   }
   return slots;
-}
-
-/**
- * Slots por defecto de un cliente que aun no configuro los suyos: los primeros
- * productos del catalogo y, si no alcanzan, huecos vacios hasta completar cinco.
- */
-export function slotsDesdeCatalogo(catalogo: Producto[]): SlotsCliente {
-  return [...catalogo, ...slotsVacios()].slice(0, MAX_SLOTS);
 }

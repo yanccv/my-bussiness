@@ -105,3 +105,33 @@ export async function listAreasDeCliente(clienteId: string): Promise<AreaVenta[]
     .orderBy(asc(areas_venta.nombre))
     .then((rows) => rows.map((r) => r.area));
 }
+
+/**
+ * Pertenencias de TODOS los clientes a sus areas activas, en una sola consulta:
+ * agrupar en memoria evita el N+1 de llamar a `listAreasDeCliente` por cliente.
+ * Un cliente sin filas aqui no pertenece a ninguna area (va al grupo "Sin area").
+ */
+export async function listAreasPorCliente(): Promise<Map<string, AreaVenta[]>> {
+  const db = getDb();
+  const rows = await db
+    .select({ cliente_id: cliente_area_venta.cliente_id, area: areas_venta })
+    .from(cliente_area_venta)
+    .innerJoin(areas_venta, eq(areas_venta.id, cliente_area_venta.area_venta_id))
+    .where(
+      and(
+        isNull(cliente_area_venta.deleted_at),
+        isNull(areas_venta.deleted_at),
+        eq(areas_venta.activo, true),
+      ),
+    )
+    .orderBy(asc(areas_venta.nombre));
+
+  const porCliente = new Map<string, AreaVenta[]>();
+  for (const row of rows) {
+    const areas = porCliente.get(row.cliente_id) ?? [];
+    areas.push(row.area);
+    porCliente.set(row.cliente_id, areas);
+  }
+  return porCliente;
+}
+

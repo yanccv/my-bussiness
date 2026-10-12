@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completos, MAX_SLOTS, slotsDesdeCatalogo, slotsVacios } from '@/services/slots';
+import { completos, MAX_SLOTS, slotsVacios } from '@/services/slots';
 import type { Producto } from '@/db/schema';
 
 function producto(id: string, nombre = id): Producto {
@@ -44,7 +44,10 @@ describe('completos', () => {
       [2, 'p3'],
     ]);
 
-    expect(completos(catalogo, orden)).toEqual([catalogo.get('p1'), null, catalogo.get('p3'), null, null]);
+    const slots = completos(catalogo, orden);
+    expect(slots[0]).toBe(catalogo.get('p1'));
+    expect(slots[2]).toBe(catalogo.get('p3'));
+    expect(slots.filter((s) => s !== null)).toHaveLength(2);
   });
 
   it('deja null cuando el producto guardado ya no existe', () => {
@@ -54,27 +57,12 @@ describe('completos', () => {
 
   it('ignora indices fuera de rango en vez de desbordar', () => {
     const catalogo = new Map([['p1', producto('p1')]]);
-    expect(completos(catalogo, new Map([[9, 'p1']]))).toEqual(slotsVacios());
-  });
-});
-
-describe('slotsDesdeCatalogo', () => {
-  it('rellena hasta cinco con los primeros productos', () => {
-    const catalogo = [producto('a'), producto('b')];
-    const slots = slotsDesdeCatalogo(catalogo);
-
-    expect(slots).toHaveLength(MAX_SLOTS);
-    expect(slots[0]?.id).toBe('a');
-    expect(slots[1]?.id).toBe('b');
-    expect(slots[2]).toBeNull();
+    expect(completos(catalogo, new Map([[MAX_SLOTS, 'p1']]))).toEqual(slotsVacios());
   });
 
-  it('no crece mas de MAX_SLOTS si el catalogo es enorme', () => {
-    const catalogo = Array.from({ length: 12 }, (_, i) => producto(`p${i}`));
-    expect(slotsDesdeCatalogo(catalogo)).toHaveLength(MAX_SLOTS);
-  });
-
-  it('devuelve los cinco huecos si no hay catalogo', () => {
-    expect(slotsDesdeCatalogo([])).toEqual(slotsVacios());
+  it('acepta el ultimo slot valido (MAX_SLOTS - 1)', () => {
+    const catalogo = new Map([['p1', producto('p1')]]);
+    const slots = completos(catalogo, new Map([[MAX_SLOTS - 1, 'p1']]));
+    expect(slots[MAX_SLOTS - 1]).toBe(catalogo.get('p1'));
   });
 });

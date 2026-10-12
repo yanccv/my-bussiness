@@ -72,3 +72,13 @@
   - Acceptance: hub con acceso; elegir cliente; ver todas sus ventas (fecha, tipo, estado, líneas, pagado, deuda y totales); anular venta con confirmación; interruptor "Ver anuladas"; solo lectura salvo anular
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
   - Files: src/app/(tabs)/reportes/clientes.tsx, src/app/(tabs)/reportes/index.tsx, src/app/(tabs)/reportes/_layout.tsx
+
+- [x] T016: Slots de productos: 10 por cliente + scroll horizontal + vacío por defecto
+  - Acceptance: MAX_SLOTS=10; cliente nuevo sin slots muestra tarjetas vacías; en Ventas el nombre del cliente queda fijo y los productos se desplazan en horizontal
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
+  - Files: src/services/slots.ts, src/repositories/slots.ts, src/components/VentaFila.tsx, src/app/(tabs)/ventas.tsx
+
+- [x] T017: Agrupar la lista de Ventas por área (acordeón, una abierta a la vez)
+  - Acceptance: encabezados colapsables por área; solo una abierta; se recuerda la última; áreas vacías ocultas; grupo «Sin área» al final; cliente multi-área en cada área
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
+  - Files: src/services/agrupacion.ts(+test), src/repositories/areas.ts, src/repositories/temp.ts, src/app/(tabs)/ventas.tsx
