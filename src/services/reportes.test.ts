@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import {
+  claveDia,
+  diasDelMes,
+  rangoDiaUtc,
+  rangoMesUtc,
+  resumenDiario,
+  resumenMensual,
+  type LineaReporte,
+  type VentaParaReporte,
+} from '@/services/reportes';
+import type { TipoVenta } from '@/services/ventas';
+
+function venta(fechaLocal: Date, tipo: TipoVenta, total: number, lineas: LineaReporte[]): VentaParaReporte {
+  return { tipo, total, fecha_venta: fechaLocal.toISOString(), lineas };
+}
+
+function linea(productoId: string, cantidad: number, monto: number, productoNombre = productoId): LineaReporte {
+  return { productoId, productoNombre, cantidad, monto };
+}
+
+describe('claveDia', () => {
+  it('agrupa por dia local aunque en UTC sea otro dia', () => {
+    const local = new Date(2026, 2, 5, 0, 30, 0, 0);
+    expect(claveDia(local.toISOString())).toBe('2026-03-05');
+  });
+});
+
+describe('resumenDiario', () => {
+  const ventas: VentaParaReporte[] = [
+    venta(new Date(2026, 0, 15, 9, 0), 'contado', 30, [linea('p1', 2, 20), linea('p2', 1, 10)]),
+    venta(new Date(2026, 0, 15, 18, 0), 'credito', 12, [linea('p1', 1, 12)]),
+    venta(new Date(2026, 0, 16, 9, 0), 'contado', 99, [linea('p1', 9, 99)]),
+  ];
+
+  it('agrupa por producto sumando cantidad y monto entre ventas', () => {
+    const r = resumenDiario(ventas, '2026-01-15');
+    const p1 = r.productos.find((p) => p.productoId === 'p1');
+    expect(p1).toMatchObject({ cantidad: 3, monto: 32 });
+    expect(r.productos.map((p) => p.productoId)).toEqual(['p1', 'p2']);
+  });
+
+  it('desglosa el total del dia en contado y credito', () => {
+    const r = resumenDiario(ventas, '2026-01-15');
+    expect(r.total).toBe(42);
+    expect(r.totalContado).toBe(30);
+    expect(r.totalCredito).toBe(12);
+    expect(r.cantidadVentas).toBe(2);
+  });
+
+  it('excluye las ventas de otros dias', () => {
+    expect(resumenDiario(ventas, '2026-01-16').total).toBe(99);
+    expect(resumenDiario(ventas, '2026-01-14').cantidadVentas).toBe(0);
+  });
+});
+
+describe('resumenMensual', () => {
+  const ventas: VentaParaReporte[] = [
+    venta(new Date(2026, 2, 3, 10, 0), 'contado', 20, [linea('p1', 2, 20)]),
+    venta(new Date(2026, 2, 3, 20, 0), 'credito', 15, [linea('p2', 3, 15)]),
+    venta(new Date(2026, 2, 5, 8, 0), 'contado', 12, [linea('p1', 1, 12)]),
+    venta(new Date(2026, 3, 1, 8, 0), 'contado', 77, [linea('p1', 7, 77)]),
+  ];
+
+  it('construye la matriz producto x dia', () => {
+    const r = resumenMensual(ventas, 2026, 3);
+    const p1 = r.productos.find((p) => p.productoId === 'p1');
+    expect(p1?.porDia[3]).toEqual({ cantidad: 2, monto: 20 });
+    expect(p1?.porDia[5]).toEqual({ cantidad: 1, monto: 12 });
+    expect(p1?.porDia[4]).toBeUndefined();
+    expect(p1).toMatchObject({ cantidad: 3, monto: 32 });
+  });
+
+  it('suma totales por dia con desglose contado/credito', () => {
+    const r = resumenMensual(ventas, 2026, 3);
+    expect(r.totalesPorDia[3]).toEqual({ cantidad: 5, monto: 35, contado: 20, credito: 15 });
+    expect(r.totalesPorDia[5]).toEqual({ cantidad: 1, monto: 12, contado: 12, credito: 0 });
+    expect(r.totalesPorDia[4]).toEqual({ cantidad: 0, monto: 0, contado: 0, credito: 0 });
+  });
+
+  it('calcula el total del mes y excluye otros meses', () => {
+    const r = resumenMensual(ventas, 2026, 3);
+    expect(r.total).toBe(47);
+    expect(r.totalContado).toBe(32);
+    expect(r.totalCredito).toBe(15);
+    expect(r.cantidadVentas).toBe(3);
+    expect(r.diasEnMes).toBe(31);
+    expect(Object.keys(r.totalesPorDia)).toHaveLength(31);
+  });
+});
+
+describe('diasDelMes', () => {
+  it('respeta anios bisiestos', () => {
+    expect(diasDelMes(2026, 2)).toBe(28);
+    expect(diasDelMes(2024, 2)).toBe(29);
+  });
+});
+
+describe('rangos UTC', () => {
+  it('cubre exactamente el dia local', () => {
+    const { desde, hasta } = rangoDiaUtc('2026-03-05');
+    expect(claveDia(desde)).toBe('2026-03-05');
+    expect(claveDia(hasta)).toBe('2026-03-06');
+  });
+
+  it('cubre exactamente el mes local', () => {
+    const { desde, hasta } = rangoMesUtc(2026, 3);
+    expect(new Date(desde).getDate()).toBe(1);
+    expect(claveDia(desde)).toBe('2026-03-01');
+    expect(claveDia(hasta)).toBe('2026-04-01');
+  });
+});

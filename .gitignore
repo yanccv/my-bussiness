@@ -39,3 +39,10 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# docker build state
+.docker-build/
+
+# build artifacts and logs
+artifacts/
+*.log

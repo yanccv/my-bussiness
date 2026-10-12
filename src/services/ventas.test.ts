@@ -1,0 +1,274 @@
+import { describe, expect, it } from 'vitest';
+import { calcularPromocion, type TipoDescuento } from './promociones';
+import {
+  calcularVenta,
+  carritoDeCliente,
+  claveLinea,
+  estadoVenta,
+  saldoVenta,
+  itemsDesdeCarrito,
+  promocionesAplicables,
+  unidadesCarrito,
+  type Carrito,
+  type CarritoItem,
+  type LineaResumen,
+  type PromocionEnCarrito,
+  type PromocionDisponible,
+  type RepartoPromocion,
+  type ResumenVenta,
+} from './ventas';
+
+const PRECIOS: Record<string, { nombre: string; precio: number }> = {
+  p1: { nombre: 'Arroz', precio: 40 },
+  p2: { nombre: 'Aceite', precio: 60 },
+  pGratis: { nombre: 'Muestra', precio: 0 },
+};
+
+function item(productoId: string, cantidad: number, precioUnitario = PRECIOS[productoId].precio): CarritoItem {
+  return { productoId, productoNombre: PRECIOS[productoId].nombre, precioUnitario, cantidad };
+}
+
+function promo(id: string, tipo: TipoDescuento, valor: number, cantidades: Record<string, number>): PromocionDisponible {
+  return {
+    promocionId: id,
+    nombre: `Promo ${id}`,
+    calculo: calcularPromocion(
+      tipo,
+      valor,
+      Object.entries(cantidades).map(([productoId, cantidad]) => ({
+        productoId,
+        productoNombre: PRECIOS[productoId].nombre,
+        precioUnitario: PRECIOS[productoId].precio,
+        cantidad,
+      })),
+    ),
+  };
+}
+
+function unica(items: CarritoItem[], disponibles: Record<string, PromocionDisponible>): PromocionEnCarrito {
+  const resultado = promocionesAplicables(items, disponibles);
+  expect(resultado).toHaveLength(1);
+  return resultado[0];
+}
+
+function parteDe(promo: PromocionEnCarrito, productoId: string): RepartoPromocion {
+  const parte = promo.reparto.find((r) => r.productoId === productoId);
+  if (!parte) throw new Error(`la promo no cubre ${productoId}`);
+  return parte;
+}
+
+function montoDe(promo: PromocionEnCarrito, productoId: string): number {
+  return parteDe(promo, productoId).montoPromocional;
+}
+
+function unidadDe(promo: PromocionEnCarrito, productoId: string): number {
+  return parteDe(promo, productoId).precioUnitarioEfectivo;
+}
+
+describe('unidadesCarrito', () => {  it('suma solo cantidades positivas', () => {
+    expect(unidadesCarrito({ p1: 2, p2: 3, p3: -5 })).toBe(5);
+    expect(unidadesCarrito({})).toBe(0);
+  });
+});
+
+describe('itemsDesdeCarrito', () => {
+  it('descarta cantidades no positivas y productos inexistentes', () => {
+    const catalogo = new Map(Object.entries(PRECIOS));
+    expect(itemsDesdeCarrito({ p1: 2, p2: 0, pX: 5 }, catalogo)).toEqual([
+      { productoId: 'p1', productoNombre: 'Arroz', precioUnitario: 40, cantidad: 2 },
+    ]);
+  });
+});
+
+describe('estadoVenta y saldoVenta', () => {
+  it('deja abierta la venta a credito con saldo por cobrar', () => {
+    expect(estadoVenta('credito')).toBe('abierta');
+    expect(saldoVenta('credito', 120.5)).toBe(120.5);
+  });
+
+  it('cierra la venta de contado sin saldo pendiente', () => {
+    expect(estadoVenta('contado')).toBe('cerrada');
+    expect(saldoVenta('contado', 120.5)).toBe(0);
+  });
+
+  it('el saldo pendiente coincide con lo que suma saldoCliente', () => {
+    // Reproduce la consulta real: solo cuenta ventas abiertas.
+    const ventas = [
+      { tipo: 'credito' as const, total: 100 },
+      { tipo: 'contado' as const, total: 50 },
+    ];
+    const pendiente = ventas.reduce((acc, v) => acc + (estadoVenta(v.tipo) === 'abierta' ? saldoVenta(v.tipo, v.total) : 0), 0);
+    expect(pendiente).toBe(100);
+  });
+});
+
+describe('carritoDeCliente', () => {
+  const catalogo = new Map(Object.entries(PRECIOS));
+
+  it('aisla las unidades de cada cliente cuando las claves son clienteId|productoId', () => {
+    const carrito: Carrito = {
+      [claveLinea('c1', 'p1')]: 2,
+      [claveLinea('c1', 'p2')]: 1,
+      [claveLinea('c2', 'p1')]: 5,
+    };
+
+    expect(itemsDesdeCarrito(carritoDeCliente(carrito, 'c1'), catalogo)).toEqual([
+      { productoId: 'p1', productoNombre: 'Arroz', precioUnitario: 40, cantidad: 2 },
+      { productoId: 'p2', productoNombre: 'Aceite', precioUnitario: 60, cantidad: 1 },
+    ]);
+    expect(itemsDesdeCarrito(carritoDeCliente(carrito, 'c2'), catalogo)).toEqual([
+      { productoId: 'p1', productoNombre: 'Arroz', precioUnitario: 40, cantidad: 5 },
+    ]);
+  });
+
+  it('devuelve carrito vacio para un cliente sin unidades', () => {
+    const carrito: Carrito = { [claveLinea('c1', 'p1')]: 3 };
+    expect(carritoDeCliente(carrito, 'otro')).toEqual({});
+    expect(unidadesCarrito(carritoDeCliente(carrito, 'otro'))).toBe(0);
+  });
+
+  it('no confunde un cliente cuyo id es prefijo de otro', () => {
+    const carrito: Carrito = {
+      [claveLinea('c1', 'p1')]: 1,
+      [claveLinea('c10', 'p1')]: 4,
+    };
+    expect(carritoDeCliente(carrito, 'c1')).toEqual({ p1: 1 });
+    expect(carritoDeCliente(carrito, 'c10')).toEqual({ p1: 4 });
+  });
+});
+
+describe('promocionesAplicables', () => {
+  it('exige el paquete completo', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 50, { p1: 1, p2: 1 }) };
+    expect(promocionesAplicables([item('p1', 1)], disponibles)).toHaveLength(0);
+    expect(promocionesAplicables([item('p1', 1), item('p2', 1)], disponibles)).toHaveLength(1);
+  });
+
+  it('acepta unidades extra de un producto del paquete', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 50, { p1: 1, p2: 1 }) };
+    expect(promocionesAplicables([item('p1', 3), item('p2', 1)], disponibles)).toHaveLength(1);
+  });
+
+  it('reparte el monto fijo proporcional al precio de lista', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 50, { p1: 1, p2: 1 }) };
+    const aplicada = unica([item('p1', 1), item('p2', 1)], disponibles);
+    expect(montoDe(aplicada, 'p1')).toBe(20);
+    expect(montoDe(aplicada, 'p2')).toBe(30);
+    expect(aplicada.subtotal).toBe(50);
+  });
+
+  it('el reparto siempre cuadra al centavo', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 10, { p1: 1, p2: 1 }) };
+    expect(unica([item('p1', 1), item('p2', 1)], disponibles).subtotal).toBe(10);
+  });
+
+  it('un paquete sin precio de lista se cobra en cero, nunca mas', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 50, { pGratis: 1 }) };
+    const aplicada = unica([item('pGratis', 1)], disponibles);
+    expect(unidadDe(aplicada, 'pGratis')).toBe(0);
+    expect(aplicada.subtotal).toBe(0);
+  });
+});
+
+describe('calcularVenta sin promociones', () => {
+  it('total simple de varias lineas', () => {
+    const r = calcularVenta([item('p1', 2), item('p2', 1)], { usarPromocion: {} }, {});
+    expect(r.total).toBe(140);
+    expect(r.totalNormal).toBe(140);
+    expect(r.ahorro).toBe(0);
+    expect(r.lineas).toHaveLength(2);
+  });
+
+  it('ignora lineas con cantidad 0 o negativa', () => {
+    expect(calcularVenta([item('p1', 0), item('p2', -3)], { usarPromocion: {} }, {}).lineas).toHaveLength(0);
+  });
+});
+
+describe('calcularVenta con promocion no activada', () => {
+  it('cobra precio de lista aunque la promo exista', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 50, { p1: 1, p2: 1 }) };
+    const r = calcularVenta([item('p1', 1), item('p2', 1)], { usarPromocion: {} }, disponibles);
+    expect(r.total).toBe(100);
+    expect(r.ahorro).toBe(0);
+    expect(r.lineas[0].unidadesPromocion).toBe(0);
+  });
+});
+
+describe('calcularVenta con promocion activada', () => {
+  it('aplica el paquete completo de una sola vez', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 50, { p1: 1, p2: 1 }) };
+    const r = calcularVenta([item('p1', 1), item('p2', 1)], { usarPromocion: { a: true } }, disponibles);
+    expect(r.total).toBe(50);
+    expect(r.totalNormal).toBe(100);
+    expect(r.ahorro).toBe(50);
+    expect(r.lineas.every((l) => l.unidadesPromocion === 1)).toBe(true);
+  });
+
+  it('es atomica: no se puede aplicar a una sola linea del paquete', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 50, { p1: 1, p2: 1 }) };
+    const r = calcularVenta([item('p1', 1)], { usarPromocion: { a: true } }, disponibles);
+    expect(r.total).toBe(40);
+    expect(r.lineas[0].unidadesPromocion).toBe(0);
+  });
+
+  it('no deNunca mayor que el precio de lista', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 500, { p1: 1, p2: 1 }) };
+    const r = calcularVenta([item('p1', 1), item('p2', 1)], { usarPromocion: { a: true } }, disponibles);
+    expect(r.total).toBe(500);
+  });
+
+  it('2x1 reparte el precio efectivo del paquete', () => {
+    const disponibles = { a: promo('a', 'n_gratis', 1, { p1: 2, p2: 2 }) };
+    const r = calcularVenta([item('p1', 2), item('p2', 2)], { usarPromocion: { a: true } }, disponibles);
+    expect(r.total).toBe(100);
+    expect(r.totalNormal).toBe(200);
+    expect(r.unidadesGratis).toBe(2);
+  });
+
+  it('aplica porcentaje', () => {
+    const disponibles = { a: promo('a', 'porcentaje', 25, { p1: 1, p2: 1 }) };
+    const r = calcularVenta([item('p1', 1), item('p2', 1)], { usarPromocion: { a: true } }, disponibles);
+    expect(r.total).toBe(75);
+  });
+
+  it('con unidades extra cobra el promo sobre el paquete y el resto a lista', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 50, { p1: 1, p2: 1 }) };
+    const r = calcularVenta([item('p1', 3), item('p2', 1)], { usarPromocion: { a: true } }, disponibles);
+    expect(r.total).toBe(130);
+    expect(r.totalNormal).toBe(180);
+    expect(r.ahorro).toBe(50);
+    expect(lineaDe(r, "p1").unidadesLista).toBe(2);
+  });
+
+  it('el ahorro es exactamente el del paquete aunque haya unidades extra', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 10, { p1: 1, p2: 1 }) };
+    const r = calcularVenta([item('p1', 5), item('p2', 5)], { usarPromocion: { a: true } }, disponibles);
+    expect(r.ahorro).toBe(90);
+    expect(r.total).toBe(410);
+  });
+
+  it('reparte las unidades cubiertas entre varias promos activadas', () => {
+    const disponibles = {
+      a: promo('a', 'precio_fijo', 50, { p1: 1, p2: 1 }),
+      b: promo('b', 'precio_fijo', 60, { p1: 1 }),
+    };
+    const r = calcularVenta([item('p1', 2), item('p2', 1)], { usarPromocion: { a: true, b: true } }, disponibles);
+    expect(lineaDe(r, "p1").unidadesPromocion).toBe(2);
+    expect(lineaDe(r, "p2").unidadesPromocion).toBe(1);
+  });
+
+  it('no aplica promos desactivadas aunque varias coincidan', () => {
+    const disponibles = {
+      a: promo('a', 'precio_fijo', 50, { p1: 1, p2: 1 }),
+      b: promo('b', 'precio_fijo', 30, { p1: 1, p2: 1 }),
+    };
+    const r = calcularVenta([item('p1', 1), item('p2', 1)], { usarPromocion: { a: true, b: false } }, disponibles);
+    expect(r.total).toBe(50);
+  });
+});
+
+function lineaDe(resumen: ResumenVenta, productoId: string): LineaResumen {
+  const linea = resumen.lineas.find((l) => l.productoId === productoId);
+  if (!linea) throw new Error(`no hay linea para ${productoId}`);
+  return linea;
+}

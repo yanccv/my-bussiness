@@ -1,0 +1,306 @@
+import { type ReactNode, useCallback, useState } from 'react';
+import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAsyncData } from '@/hooks/data';
+import { listClientes } from '@/repositories/clientes';
+import { saldoCliente, listVentasDeCliente, type VentaConDetalle } from '@/repositories/ventas';
+import { registrarPago } from '@/repositories/pagos';
+import {
+  paddingInferiorRequerido,
+  paddingSuperiorRequerido,
+  type SystemBarInsets,
+} from '@/services/insets';
+
+interface ClienteConSaldo {
+  id: string;
+  nombre: string;
+  telefono: string | null;
+  saldo: number;
+}
+
+function formatearFecha(fecha: string | null): string {
+  if (!fecha) return '';
+  try {
+    const d = new Date(fecha);
+    return `${d.getDate().toString().padStart(2, '0')}/${(d.getMonth() + 1)
+      .toString()
+      .padStart(2, '0')}/${d.getFullYear()} ${d.getHours().toString().padStart(2, '0')}:${d
+      .getMinutes()
+      .toString()
+      .padStart(2, '0')}`;
+  } catch {
+    return fecha;
+  }
+}
+
+export default function MorososScreen() {
+  const [clienteSeleccionado, setClienteSeleccionado] = useState<ClienteConSaldo | null>(null);
+  const [detalle, setDetalle] = useState<VentaConDetalle[]>([]);
+  const [modalAbierto, setModalAbierto] = useState(false);
+  const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  const [montoPago, setMontoPago] = useState<Record<string, string>>({});
+  const [pagando, setPagando] = useState<Record<string, boolean>>({});
+
+  const loader = useCallback(async (): Promise<ClienteConSaldo[]> => {
+    const clientes = await listClientes();
+    const saldos = await Promise.all(
+      clientes.map(async (c) => ({
+        id: c.id,
+        nombre: c.nombre,
+        telefono: c.telefono,
+        saldo: await saldoCliente(c.id),
+      })),
+    );
+    return saldos.filter((s) => s.saldo > 1e-9).sort((a, b) => b.saldo - a.saldo);
+  }, []);
+
+  const { data, loading, error, reload } = useAsyncData(loader);
+
+  // Refresca saldos al volver a la pestana: una venta a credito creada en Ventas
+  // o un cliente nuevo no se reflejan si la pantalla quedo montada.
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
+
+  const abrirDetalle = async (cliente: ClienteConSaldo) => {
+    setClienteSeleccionado(cliente);
+    setCargandoDetalle(true);
+    setModalAbierto(true);
+    try {
+      const ventas = await listVentasDeCliente(cliente.id, 100);
+      setDetalle(ventas.filter((v) => (v.saldo ?? 0) > 1e-9));
+    } finally {
+      setCargandoDetalle(false);
+    }
+  };
+
+  const cerrarDetalle = () => {
+    setModalAbierto(false);
+    setClienteSeleccionado(null);
+    setDetalle([]);
+  };
+
+  const handlePagar = async (venta: VentaConDetalle) => {
+    const valor = montoPago[venta.id];
+    const monto = Number(valor);
+    if (!valor || isNaN(monto) || monto <= 0) {
+      Alert.alert('Error', 'Ingresa un monto válido mayor a 0');
+      return;
+    }
+    setPagando((p) => ({ ...p, [venta.id]: true }));
+    try {
+      await registrarPago({
+        ventaId: venta.id,
+        clienteId: venta.cliente_id,
+        monto,
+      });
+      setMontoPago((p) => ({ ...p, [venta.id]: '' }));
+      if (clienteSeleccionado) {
+        const ventas = await listVentasDeCliente(clienteSeleccionado.id, 100);
+        setDetalle(ventas.filter((v) => (v.saldo ?? 0) > 1e-9));
+      }
+      await reload();
+    } catch (e) {
+      Alert.alert('Error', e instanceof Error ? e.message : String(e));
+    } finally {
+      setPagando((p) => ({ ...p, [venta.id]: false }));
+    }
+  };
+
+  const totalMorosos = (data ?? []).reduce((acc, c) => acc + c.saldo, 0);
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.titulo}>Morosos</Text>
+        {totalMorosos > 0 && (
+          <Text style={styles.total}>Deuda total: {totalMorosos.toFixed(2)}</Text>
+        )}
+      </View>
+
+      {loading ? (
+        <Text style={styles.mensaje}>Cargando...</Text>
+      ) : error ? (
+        <Text style={styles.mensajeError}>{String(error)}</Text>
+      ) : (data ?? []).length === 0 ? (
+        <Text style={styles.mensaje}>No hay clientes con deuda pendiente</Text>
+      ) : (
+        <FlatList
+          data={data}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => (
+            <Pressable style={styles.fila} onPress={() => abrirDetalle(item)}>
+              <View style={styles.filaIzquierda}>
+                <Text style={styles.nombre}>{item.nombre}</Text>
+                {item.telefono && <Text style={styles.telefono}>{item.telefono}</Text>}
+              </View>
+              <View style={styles.filaDerecha}>
+                <Text style={styles.saldo}>{item.saldo.toFixed(2)}</Text>
+                <Text style={styles.verDetalle}>Ver detalle</Text>
+              </View>
+            </Pressable>
+          )}
+        />
+      )}
+
+      <Modal
+        visible={modalAbierto}
+        animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={cerrarDetalle}
+      >
+        <SafeAreaProvider>
+          <ModalFrame>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalHeaderTexto}>
+                <Text style={styles.modalTitulo}>{clienteSeleccionado?.nombre}</Text>
+                {clienteSeleccionado && (
+                  <Text style={styles.modalSaldo}>
+                    Deuda total: {clienteSeleccionado.saldo.toFixed(2)}
+                  </Text>
+                )}
+              </View>
+              <Pressable onPress={cerrarDetalle} hitSlop={12}>
+                <Text style={styles.cerrar}>Cerrar</Text>
+              </Pressable>
+            </View>
+
+            {cargandoDetalle ? (
+              <Text style={styles.mensaje}>Cargando detalle...</Text>
+            ) : detalle.length === 0 ? (
+              <Text style={styles.mensaje}>No hay ventas pendientes de pago</Text>
+            ) : (
+              <FlatList
+                data={detalle}
+                keyExtractor={(item) => item.id}
+                renderItem={({ item }) => (
+                  <View style={styles.ventaContainer}>
+                    <View style={styles.ventaHeader}>
+                      <Text style={styles.ventaFecha}>
+                        {formatearFecha(item.fecha_venta || item.created_at)}
+                      </Text>
+                      <View style={styles.ventaMontos}>
+                        <Text style={styles.ventaTotal}>Total: {item.total.toFixed(2)}</Text>
+                        {item.saldo > 0 && (
+                          <Text style={styles.ventaSaldo}>Deuda: {item.saldo.toFixed(2)}</Text>
+                        )}
+                      </View>
+                    </View>
+                    <View style={styles.lineasContainer}>
+                      {item.lineas.map((linea, idx) => (
+                        <View key={`${item.id}-${idx}`} style={styles.linea}>
+                          <View style={styles.lineaIzquierda}>
+                            <Text style={styles.lineaCantidad}>{linea.cantidad}</Text>
+                            <Text style={styles.lineaNombre}>{linea.productoNombre}</Text>
+                          </View>
+                          <View style={styles.lineaDerecha}>
+                            <Text style={styles.lineaPrecioUnit}>
+                              {linea.precio_unitario.toFixed(2)}
+                            </Text>
+                            <Text style={styles.lineaSubtotal}>{linea.subtotal.toFixed(2)}</Text>
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                    {item.saldo > 1e-9 && (
+                      <View style={styles.pagoContainer}>
+                        <TextInput
+                          style={styles.pagoInput}
+                          placeholder="Monto a abonar/pagar"
+                          keyboardType="numeric"
+                          value={montoPago[item.id] || ''}
+                          onChangeText={(t) =>
+                            setMontoPago((p) => ({ ...p, [item.id]: t }))
+                          }
+                        />
+                        <Pressable
+                          style={[styles.pagoBoton, (pagando[item.id]) && styles.pagoBotonDeshabilitado]}
+                          disabled={pagando[item.id]}
+                          onPress={() => handlePagar(item)}
+                        >
+                          <Text style={styles.pagoBotonTexto}>{pagando[item.id] ? 'Guardando…' : 'Abonar/Pagar'}</Text>
+                        </Pressable>
+                      </View>
+                    )}
+                  </View>
+                )}
+              />
+            )}
+          </ModalFrame>
+        </SafeAreaProvider>
+      </Modal>
+    </View>
+  );
+}
+
+function ModalFrame({ children }: { children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+
+  const barras: SystemBarInsets = {
+    top: insets.top,
+    bottom: insets.bottom,
+    left: insets.left,
+    right: insets.right,
+  };
+
+  return (
+    <View
+      style={[
+        styles.modalContainer,
+        {
+          paddingTop: paddingSuperiorRequerido(barras) + 16,
+          paddingBottom: paddingInferiorRequerido(barras) + 16,
+        },
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, padding: 16, gap: 12 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  titulo: { fontSize: 20, fontWeight: '700' },
+  total: { fontSize: 14, fontWeight: '600', color: '#b45309' },
+  mensaje: { textAlign: 'center', padding: 24, color: '#6b7280' },
+  mensajeError: { textAlign: 'center', padding: 24, color: '#b91c1c' },
+  fila: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  filaIzquierda: { flex: 1 },
+  nombre: { fontSize: 16, fontWeight: '600' },
+  telefono: { fontSize: 12, color: '#6b7280' },
+  filaDerecha: { alignItems: 'flex-end' },
+  saldo: { fontSize: 16, fontWeight: '700', color: '#b45309' },
+  verDetalle: { fontSize: 12, color: '#2563eb' },
+  modalContainer: { flex: 1, paddingHorizontal: 16 },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 },
+  modalHeaderTexto: { flex: 1 },
+  modalTitulo: { fontSize: 18, fontWeight: '700' },
+  modalDeuda: { fontSize: 14, color: '#b45309', fontWeight: '600', marginTop: 4 },
+  cerrar: { fontSize: 14, color: '#2563eb', fontWeight: '600' },
+  ventaContainer: { marginBottom: 16, padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
+  ventaHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
+  ventaFecha: { fontSize: 12, color: '#6b7280' },
+  ventaMontos: { alignItems: 'flex-end' },
+  ventaTotal: { fontSize: 12 },
+  ventaDeuda: { fontSize: 12, color: '#b45309', fontWeight: '600' },
+  lineasContainer: { gap: 4 },
+  linea: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
+  lineaIzquierda: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  lineaCantidad: { fontWeight: '600' },
+  lineaNombre: { flex: 1 },
+  lineaDerecha: { flexDirection: 'row', gap: 8 },
+  lineaPrecioUnit: { color: '#6b7280' },
+  lineaSubtotal: { fontWeight: '600' },
+  modalSaldo: { fontSize: 12, color: '#b45309', fontWeight: '600' },
+  ventaSaldo: { fontSize: 12, color: '#b45309', fontWeight: '600' },
+  pagoContainer: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  pagoInput: { flex: 1, borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 14 },
+  pagoBoton: { backgroundColor: '#111827', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
+  pagoBotonDeshabilitado: { opacity: 0.6 },
+  pagoBotonTexto: { color: '#ffffff', fontWeight: '600', fontSize: 13 },
+});

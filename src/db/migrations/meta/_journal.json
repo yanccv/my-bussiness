@@ -1,0 +1,41 @@
+{
+  "version": "5",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1791047896139,
+      "tag": "0000_cheerful_riptide",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1791126304495,
+      "tag": "0001_absent_arclight",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1791154868827,
+      "tag": "0002_flaky_nightshade",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1791169061384,
+      "tag": "0003_heavy_sleeper",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1791757006430,
+      "tag": "0004_melted_piledriver",
+      "breakpoints": true
+    }
+  ]
+}

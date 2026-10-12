@@ -1,0 +1,244 @@
+import { redondear, type ResultadoCalculo } from './promociones';
+
+export type TipoVenta = 'credito' | 'contado';
+
+export interface CarritoItem {
+  productoId: string;
+  productoNombre: string;
+  precioUnitario: number;
+  cantidad: number;
+}
+
+export type Carrito = Record<string, number>;
+
+export interface LineaVenta {
+  productoId: string;
+  productoNombre: string;
+  cantidad: number;
+  precioUnitario: number;
+  subtotal: number;
+}
+
+export interface PromocionDisponible {
+  promocionId: string;
+  nombre: string;
+  calculo: ResultadoCalculo;
+}
+
+export interface RepartoPromocion {
+  productoId: string;
+  unidadesCubiertas: number;
+  montoPromocional: number;
+  precioUnitarioEfectivo: number;
+}
+
+export interface PromocionEnCarrito extends PromocionDisponible {
+  reparto: RepartoPromocion[];
+  subtotal: number;
+}
+
+export interface LineaResumen extends LineaVenta {
+  precioNormal: number;
+  totalNormal: number;
+  unidadesPromocion: number;
+  unidadesLista: number;
+  totalPromocion: number;
+  totalLista: number;
+  promociones: PromocionEnCarrito[];
+}
+
+export interface ResumenVenta {
+  lineas: LineaResumen[];
+  total: number;
+  totalNormal: number;
+  ahorro: number;
+  unidadesGratis: number;
+}
+
+export interface OpcionesResumen {
+  usarPromocion: Record<string, boolean>;
+}
+
+function cantidadesPorProducto(items: CarritoItem[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const item of items) {
+    if (item.cantidad <= 0) continue;
+    map.set(item.productoId, (map.get(item.productoId) ?? 0) + item.cantidad);
+  }
+  return map;
+}
+
+function repartirMonto(objetivo: number, lineas: { productoId: string; subtotal: number; cantidad: number }[]): RepartoPromocion[] {
+  const precioLista = redondear(lineas.reduce((acc, l) => acc + l.subtotal, 0));
+
+  if (precioLista <= 0) {
+    return lineas.map((l) => ({
+      productoId: l.productoId,
+      unidadesCubiertas: l.cantidad,
+      montoPromocional: 0,
+      precioUnitarioEfectivo: 0,
+    }));
+  }
+
+  let acumulado = 0;
+  return lineas.map((linea, indice) => {
+    const monto =
+      indice === lineas.length - 1
+        ? redondear(objetivo - acumulado)
+        : redondear((objetivo * linea.subtotal) / precioLista);
+    acumulado = redondear(acumulado + monto);
+    return {
+      productoId: linea.productoId,
+      unidadesCubiertas: linea.cantidad,
+      montoPromocional: monto,
+      precioUnitarioEfectivo: linea.cantidad > 0 ? redondear(monto / linea.cantidad) : 0,
+    };
+  });
+}
+
+/**
+ * Una promoción es aplicable si el carrito contiene todas las líneas del
+ * paquete. Las unidades del paquete se cobran al precio de promoción y las
+ * unidades extra a precio de lista. Un paquete no se vende a medias.
+ */
+export function promocionesAplicables(
+  items: CarritoItem[],
+  disponibles: Record<string, PromocionDisponible>,
+): PromocionEnCarrito[] {
+  const enCarrito = cantidadesPorProducto(items);
+  const aplicables: PromocionEnCarrito[] = [];
+
+  for (const promo of Object.values(disponibles)) {
+    const lineas = promo.calculo.lineas;
+    if (lineas.length === 0) continue;
+
+    const completa = lineas.every((linea) => (enCarrito.get(linea.productoId) ?? 0) >= linea.cantidad);
+    if (!completa) continue;
+
+    const reparto = repartirMonto(promo.calculo.precioPromocional, lineas);
+    const subtotal = redondear(reparto.reduce((acc, r) => acc + r.montoPromocional, 0));
+    aplicables.push({ ...promo, reparto, subtotal });
+  }
+
+  return aplicables;
+}
+
+export function calcularVenta(
+  items: CarritoItem[],
+  opciones: OpcionesResumen,
+  disponibles: Record<string, PromocionDisponible>,
+): ResumenVenta {
+  const activadas = promocionesAplicables(items, disponibles).filter(
+    (p) => opciones.usarPromocion[p.promocionId] === true,
+  );
+
+  const lineas: LineaResumen[] = [];
+
+  for (const item of items) {
+    const cantidad = redondear(item.cantidad);
+    if (cantidad <= 0) continue;
+
+    const queCubren = activadas.filter((p) => p.reparto.some((r) => r.productoId === item.productoId));
+    const precioNormal = item.precioUnitario;
+
+    let unidadesRestantes = cantidad;
+    let totalPromocion = 0;
+    const detalle: { promo: PromocionEnCarrito; unidades: number; monto: number }[] = [];
+
+    for (const promo of queCubren) {
+      if (unidadesRestantes <= 0) break;
+      const parte = promo.reparto.find((r) => r.productoId === item.productoId);
+      if (!parte || parte.unidadesCubiertas <= 0) continue;
+      const unidades = Math.min(unidadesRestantes, parte.unidadesCubiertas);
+      const monto = redondear(parte.precioUnitarioEfectivo * unidades);
+      unidadesRestantes = redondear(unidadesRestantes - unidades);
+      totalPromocion = redondear(totalPromocion + monto);
+      detalle.push({ promo, unidades, monto });
+    }
+
+    const unidadesLista = unidadesRestantes;
+    const totalLista = redondear(unidadesLista * precioNormal);
+    const subtotal = redondear(totalPromocion + totalLista);
+
+    lineas.push({
+      productoId: item.productoId,
+      productoNombre: item.productoNombre,
+      cantidad,
+      precioUnitario: redondear(precioNormal),
+      subtotal,
+      precioNormal,
+      totalNormal: redondear(cantidad * precioNormal),
+      unidadesPromocion: redondear(cantidad - unidadesLista),
+      unidadesLista,
+      totalPromocion,
+      totalLista,
+      promociones: detalle.map((d) => d.promo),
+    });
+  }
+
+  const total = redondear(lineas.reduce((acc, l) => acc + l.subtotal, 0));
+  const totalNormal = redondear(lineas.reduce((acc, l) => acc + l.totalNormal, 0));
+  const unidadesGratis = redondear(activadas.reduce((acc, p) => acc + p.calculo.unidadesGratis, 0));
+
+  return {
+    lineas,
+    total,
+    totalNormal,
+    ahorro: redondear(Math.max(0, totalNormal - total)),
+    unidadesGratis,
+  };
+}
+
+/**
+ * `ventas.estado` sigue el ciclo del cobro, no el tipo de pago: una venta a
+ * crédito queda `abierta` hasta que se salda, una de contado ya está `cerrada`.
+ * `saldoCliente` solo suma las abiertas, así que escribir siempre `cerrada`
+ * haría que el saldo del cliente fuera siempre 0.
+ */
+export type EstadoVenta = 'abierta' | 'cerrada' | 'anulada';
+
+export function estadoVenta(tipo: TipoVenta): EstadoVenta {
+  return tipo === 'credito' ? 'abierta' : 'cerrada';
+}
+
+export function saldoVenta(tipo: TipoVenta, total: number): number {
+  return tipo === 'credito' ? total : 0;
+}
+
+export function itemsDesdeCarrito(
+  carrito: Carrito,
+  catalogo: Map<string, { nombre: string; precio: number }>,
+): CarritoItem[] {
+  const items: CarritoItem[] = [];
+  for (const [productoId, cantidad] of Object.entries(carrito)) {
+    if (cantidad <= 0) continue;
+    const producto = catalogo.get(productoId);
+    if (!producto) continue;
+    items.push({ productoId, productoNombre: producto.nombre, precioUnitario: producto.precio, cantidad });
+  }
+  return items;
+}
+
+/**
+ * Clave de una unidad del carrito. El carrito es único para toda la pantalla, así
+ * que las unidades de dos clientes que comparten producto no deben mezclarse.
+ * El separador `|` no puede aparecer en los ids, que son UUID o nanoid.
+ */
+export function claveLinea(clienteId: string, productoId: string): string {
+  return `${clienteId}|${productoId}`;
+}
+
+/** Extrae las unidades de un cliente, con las claves ya en forma de productoId. */
+export function carritoDeCliente(carrito: Carrito, clienteId: string): Carrito {
+  const prefijo = `${clienteId}|`;
+  const propio: Carrito = {};
+  for (const [clave, cantidad] of Object.entries(carrito)) {
+    if (!clave.startsWith(prefijo)) continue;
+    propio[clave.slice(prefijo.length)] = cantidad;
+  }
+  return propio;
+}
+
+export function unidadesCarrito(carrito: Carrito): number {
+  return Object.values(carrito).reduce((acc, n) => acc + (n > 0 ? n : 0), 0);
+}

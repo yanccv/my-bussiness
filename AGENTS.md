@@ -1,5 +1,29 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+## Project intent (aún sin spec)
+
+App Android **offline-first**: ~80 % del uso ocurre sin red (el dispositivo es la fuente de verdad y todo se guarda localmente) y ~20 % es sincronización. La spec formal se va a definir con `spec-driven-development` antes de implementar; hasta entonces no asumir decisiones de diseño.
+
+Reglas que ya se pueden dar por ciertas:
+
+- El almacenamiento local es la fuente de verdad; la red es un extra que puede faltar o fallar sin romper nada.
+- Toda escritura local que deba viajar al servidor necesita un mecanismo de cola/outbox explícito y **idempotente** (reintentar no puede duplicar datos).
+- Nada de lógica de negocio dentro de componentes: repositorios/servicios puros y testeables, la UI solo pinta.
+- El esquema local tiene que poder migrarse sin perder datos (expand/contract; ver la skill `deprecation-and-migration`).
+
+## Builds: cada cambio de código cuesta ~25 min
+
+Compilar la APK es lento y no es culpa del Dockerfile:
+
+| Situación | Tiempo medido |
+| --- | --- |
+| Sin cambios de código | **2 s** (todo en caché) |
+| Un cambio de una línea | **~25 min** (1527 s) |
+
+Antes de tocar código o una dependencia nativa, **mide en vez de suponer**: `adb shell uiautomator dump` para los bounds reales de cada elemento y `adb shell dumpsys window` para las barras del sistema. Con `targetSdk 35+` el `<Modal>` de React Native no se redimensiona con el teclado, y eso no lo detecta ni `tsc` ni un test de Node.
+
+Detalles y cómo bajarlo (requiere `docker-buildx`, que hoy no está instalado): `docker/README.md`.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:

@@ -1,0 +1,200 @@
+import { fechaIsoLocal, redondear } from './promociones';
+import type { TipoVenta } from './ventas';
+
+export interface LineaReporte {
+  productoId: string;
+  productoNombre: string;
+  cantidad: number;
+  monto: number;
+}
+
+export interface VentaParaReporte {
+  tipo: TipoVenta;
+  total: number;
+  fecha_venta: string;
+  lineas: LineaReporte[];
+}
+
+export interface ProductoAgrupado {
+  productoId: string;
+  nombre: string;
+  cantidad: number;
+  monto: number;
+}
+
+export interface CeldaDia {
+  cantidad: number;
+  monto: number;
+}
+
+export interface FilaProducto {
+  productoId: string;
+  nombre: string;
+  cantidad: number;
+  monto: number;
+  porDia: Record<number, CeldaDia>;
+}
+
+export interface TotalDia {
+  cantidad: number;
+  monto: number;
+  contado: number;
+  credito: number;
+}
+
+export interface ResumenDiario {
+  fecha: string;
+  total: number;
+  totalContado: number;
+  totalCredito: number;
+  cantidadVentas: number;
+  productos: ProductoAgrupado[];
+}
+
+export interface ResumenMensual {
+  anio: number;
+  mes: number;
+  diasEnMes: number;
+  total: number;
+  totalContado: number;
+  totalCredito: number;
+  cantidadVentas: number;
+  productos: FilaProducto[];
+  totalesPorDia: Record<number, TotalDia>;
+}
+
+export interface RangoUtc {
+  desde: string;
+  hasta: string;
+}
+
+/** Día local ('YYYY-MM-DD') al que pertenece una fecha ISO8601 UTC. */
+export function claveDia(fechaIso: string): string {
+  return fechaIsoLocal(new Date(fechaIso));
+}
+
+export function diasDelMes(anio: number, mes: number): number {
+  return new Date(anio, mes, 0).getDate();
+}
+
+function ordenarProductos<T extends { nombre: string; cantidad: number; monto: number }>(filas: T[]): T[] {
+  return filas.sort(
+    (a, b) => b.monto - a.monto || b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre),
+  );
+}
+
+export function resumenDiario(ventas: VentaParaReporte[], fecha: string): ResumenDiario {
+  const delDia = ventas.filter((v) => claveDia(v.fecha_venta) === fecha);
+  const acumulado = new Map<string, ProductoAgrupado>();
+
+  let total = 0;
+  let totalContado = 0;
+  let totalCredito = 0;
+
+  for (const venta of delDia) {
+    total = redondear(total + venta.total);
+    if (venta.tipo === 'contado') totalContado = redondear(totalContado + venta.total);
+    else totalCredito = redondear(totalCredito + venta.total);
+
+    for (const linea of venta.lineas) {
+      const actual = acumulado.get(linea.productoId);
+      if (actual) {
+        actual.cantidad = redondear(actual.cantidad + linea.cantidad);
+        actual.monto = redondear(actual.monto + linea.monto);
+      } else {
+        acumulado.set(linea.productoId, {
+          productoId: linea.productoId,
+          nombre: linea.productoNombre,
+          cantidad: redondear(linea.cantidad),
+          monto: redondear(linea.monto),
+        });
+      }
+    }
+  }
+
+  return {
+    fecha,
+    total,
+    totalContado,
+    totalCredito,
+    cantidadVentas: delDia.length,
+    productos: ordenarProductos([...acumulado.values()]),
+  };
+}
+
+export function resumenMensual(ventas: VentaParaReporte[], anio: number, mes: number): ResumenMensual {
+  const dias = diasDelMes(anio, mes);
+  const delMes = ventas.filter((v) => {
+    const d = new Date(v.fecha_venta);
+    return d.getFullYear() === anio && d.getMonth() + 1 === mes;
+  });
+
+  const totalesPorDia: Record<number, TotalDia> = {};
+  for (let dia = 1; dia <= dias; dia++) {
+    totalesPorDia[dia] = { cantidad: 0, monto: 0, contado: 0, credito: 0 };
+  }
+
+  const acumulado = new Map<string, FilaProducto>();
+  let total = 0;
+  let totalContado = 0;
+  let totalCredito = 0;
+
+  for (const venta of delMes) {
+    const dia = new Date(venta.fecha_venta).getDate();
+    const totalDia = totalesPorDia[dia];
+
+    totalDia.monto = redondear(totalDia.monto + venta.total);
+    if (venta.tipo === 'contado') totalDia.contado = redondear(totalDia.contado + venta.total);
+    else totalDia.credito = redondear(totalDia.credito + venta.total);
+
+    total = redondear(total + venta.total);
+    if (venta.tipo === 'contado') totalContado = redondear(totalContado + venta.total);
+    else totalCredito = redondear(totalCredito + venta.total);
+
+    for (const linea of venta.lineas) {
+      totalDia.cantidad = redondear(totalDia.cantidad + linea.cantidad);
+
+      let fila = acumulado.get(linea.productoId);
+      if (!fila) {
+        fila = { productoId: linea.productoId, nombre: linea.productoNombre, cantidad: 0, monto: 0, porDia: {} };
+        acumulado.set(linea.productoId, fila);
+      }
+      fila.cantidad = redondear(fila.cantidad + linea.cantidad);
+      fila.monto = redondear(fila.monto + linea.monto);
+
+      const celda = fila.porDia[dia] ?? { cantidad: 0, monto: 0 };
+      celda.cantidad = redondear(celda.cantidad + linea.cantidad);
+      celda.monto = redondear(celda.monto + linea.monto);
+      fila.porDia[dia] = celda;
+    }
+  }
+
+  return {
+    anio,
+    mes,
+    diasEnMes: dias,
+    total,
+    totalContado,
+    totalCredito,
+    cantidadVentas: delMes.length,
+    productos: ordenarProductos([...acumulado.values()]),
+    totalesPorDia,
+  };
+}
+
+/** Rango UTC [desde, hasta) que cubre un día local 'YYYY-MM-DD'. */
+export function rangoDiaUtc(fecha: string): RangoUtc {
+  const [y, m, d] = fecha.split('-').map(Number);
+  return {
+    desde: new Date(y, m - 1, d, 0, 0, 0, 0).toISOString(),
+    hasta: new Date(y, m - 1, d + 1, 0, 0, 0, 0).toISOString(),
+  };
+}
+
+/** Rango UTC [desde, hasta) que cubre un mes local (mes 1..12). */
+export function rangoMesUtc(anio: number, mes: number): RangoUtc {
+  return {
+    desde: new Date(anio, mes - 1, 1, 0, 0, 0, 0).toISOString(),
+    hasta: new Date(anio, mes, 1, 0, 0, 0, 0).toISOString(),
+  };
+}

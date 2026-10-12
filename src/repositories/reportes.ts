@@ -1,0 +1,64 @@
+import { and, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { getDb } from '@/db/client';
+import { productos, venta_lineas, ventas } from '@/db/schema';
+import type { LineaReporte, VentaParaReporte } from '@/services/reportes';
+import type { TipoVenta } from '@/services/ventas';
+
+/**
+ * Ventas no anuladas dentro de [desdeIso, hastaIso), con sus líneas y el nombre
+ * de producto a mostrar (`nombre_corto` si existe). Solo lectura.
+ */
+export async function ventasParaReporte(desdeIso: string, hastaIso: string): Promise<VentaParaReporte[]> {
+  const db = getDb();
+  const filas = await db
+    .select({
+      id: ventas.id,
+      tipo: ventas.tipo,
+      total: ventas.total,
+      fecha_venta: ventas.fecha_venta,
+    })
+    .from(ventas)
+    .where(
+      and(
+        gte(ventas.fecha_venta, desdeIso),
+        lt(ventas.fecha_venta, hastaIso),
+        ne(ventas.estado, 'anulada'),
+        isNull(ventas.deleted_at),
+      ),
+    )
+    .orderBy(ventas.fecha_venta);
+
+  if (filas.length === 0) return [];
+
+  const ids = filas.map((f) => f.id);
+  const lineas = await db
+    .select({
+      venta_id: venta_lineas.venta_id,
+      producto_id: venta_lineas.producto_id,
+      cantidad: venta_lineas.cantidad,
+      subtotal: venta_lineas.subtotal,
+      nombre: sql<string>`COALESCE(${productos.nombre_corto}, ${productos.nombre})`,
+    })
+    .from(venta_lineas)
+    .leftJoin(productos, eq(productos.id, venta_lineas.producto_id))
+    .where(and(inArray(venta_lineas.venta_id, ids), isNull(venta_lineas.deleted_at)));
+
+  const porVenta = new Map<string, LineaReporte[]>();
+  for (const linea of lineas) {
+    const lista = porVenta.get(linea.venta_id) ?? [];
+    lista.push({
+      productoId: linea.producto_id,
+      productoNombre: linea.nombre ?? 'Producto eliminado',
+      cantidad: linea.cantidad,
+      monto: linea.subtotal,
+    });
+    porVenta.set(linea.venta_id, lista);
+  }
+
+  return filas.map((f) => ({
+    tipo: f.tipo as TipoVenta,
+    total: f.total,
+    fecha_venta: f.fecha_venta,
+    lineas: porVenta.get(f.id) ?? [],
+  }));
+}

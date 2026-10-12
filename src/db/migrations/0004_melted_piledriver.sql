@@ -1,0 +1,1 @@
+ALTER TABLE `productos` ADD `nombre_corto` text;

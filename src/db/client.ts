@@ -1,0 +1,126 @@
+import * as SQLite from 'expo-sqlite';
+import { drizzle } from 'drizzle-orm/expo-sqlite';
+import { randomUUID } from 'expo-crypto';
+import * as schema from './schema';
+import { migrations } from './migrations';
+
+const DB_NAME = 'mybusiness.db';
+
+export type AppDatabase = ReturnType<typeof drizzle<typeof schema>>;
+
+let instance: AppDatabase | null = null;
+let sqliteInstance: SQLite.SQLiteDatabase | null = null;
+let ready = false;
+let initError: string | null = null;
+
+export function getSqlite(): SQLite.SQLiteDatabase {
+  if (!sqliteInstance) {
+    sqliteInstance = SQLite.openDatabaseSync(DB_NAME);
+  }
+  return sqliteInstance;
+}
+
+export function getDb(): AppDatabase {
+  if (!instance) {
+    instance = drizzle(getSqlite(), { schema });
+  }
+  if (!ready) {
+    applyMigrations();
+    ensureDevice();
+    repairPhantomPayments();
+    ready = true;
+  }
+  return instance;
+}
+
+function tableExists(sqlite: SQLite.SQLiteDatabase, name: string): boolean {
+  const row = sqlite.getFirstSync<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+    name,
+  );
+  return row !== null;
+}
+
+export function applyMigrations(): void {
+  const sqlite = getSqlite();
+  sqlite.execSync('PRAGMA journal_mode = WAL;');
+  sqlite.execSync('PRAGMA foreign_keys = ON;');
+
+  if (!tableExists(sqlite, '__drizzle_migrations')) {
+    sqlite.execSync(
+      'CREATE TABLE IF NOT EXISTS `__drizzle_migrations` (`id` integer PRIMARY KEY AUTOINCREMENT, `hash` text NOT NULL, `created_at` numeric)',
+    );
+  }
+
+  const appliedRows = sqlite.getAllSync<{ hash: string }>('SELECT `hash` FROM `__drizzle_migrations`');
+  const applied = new Set(appliedRows.map((r) => r.hash));
+
+  for (const migration of migrations) {
+    if (applied.has(migration.name)) continue;
+    sqlite.withTransactionSync(() => {
+      for (const statement of migration.statements) {
+        sqlite.execSync(statement);
+      }
+      sqlite.runSync('INSERT INTO `__drizzle_migrations` (`hash`, `created_at`) VALUES (?, ?)', [
+        migration.name,
+        Date.now(),
+      ]);
+    });
+  }
+}
+
+function ensureDevice(): void {
+  const sqlite = getSqlite();
+  const row = sqlite.getFirstSync<{ device_id: string }>(
+    'SELECT `device_id` FROM `device_meta` WHERE `device_id` = ?',
+    'primary-device',
+  );
+  if (row) return;
+  const now = new Date().toISOString();
+  sqlite.runSync(
+    'INSERT INTO `device_meta` (`id`, `device_id`, `last_seq`, `created_at`, `updated_at`) VALUES (?, ?, 0, ?, ?)',
+    [randomUUID(), 'primary-device', now, now],
+  );
+}
+
+/**
+ * Reparacion de una sola vez: `db.transaction(async cb)` del driver expo-sqlite
+ * hacia COMMIT antes de terminar el callback, asi que un abono fallido insertaba
+ * la fila en `pagos` y luego no revertia (el UPDATE fallaba y no volvia atras).
+ * Como la unica ruta que escribe `pagos` es `registrarPago` y nunca completo,
+ * todas las filas existentes son fantasmas: se borran y se restaura el saldo de
+ * las ventas a credito.
+ */
+function repairPhantomPayments(): void {
+  const sqlite = getSqlite();
+  const key = 'repair_pagos_huerfanos_v1';
+  const done = sqlite.getFirstSync<{ key: string }>('SELECT `key` FROM `sync_meta` WHERE `key` = ?', key);
+  if (done) return;
+
+  sqlite.withTransactionSync(() => {
+    sqlite.execSync('DELETE FROM `pagos`');
+    sqlite.runSync('DELETE FROM `outbox` WHERE `entity_type` = ?', ['pagos']);
+    sqlite.execSync(
+      "UPDATE `ventas` SET `saldo` = CASE WHEN `estado` = 'anulada' THEN 0 WHEN `tipo` = 'credito' THEN `total` ELSE 0 END, " +
+        "`estado` = CASE WHEN `estado` = 'anulada' THEN 'anulada' WHEN `tipo` = 'credito' THEN 'abierta' ELSE 'cerrada' END",
+    );
+    sqlite.runSync('INSERT INTO `sync_meta` (`id`, `key`, `value`, `updated_at`) VALUES (?, ?, ?, ?)', [
+      randomUUID(),
+      key,
+      '1',
+      new Date().toISOString(),
+    ]);
+  });
+}
+
+export function initDb(): AppDatabase {
+  return getDb();
+}
+
+export function getDbStatus(): { ready: boolean; error: string | null } {
+  return { ready, error: initError };
+}
+
+export function isDbReady(): boolean {
+  return ready;
+}

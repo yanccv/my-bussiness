@@ -1,0 +1,177 @@
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { getDb } from '@/db/client';
+import { cliente_area_venta, clientes, pagos, productos, venta_lineas, ventas } from '@/db/schema';
+import type { Venta, VentaLinea } from '@/db/schema';
+import { redondear } from '@/services/promociones';
+import { estadoVenta, saldoVenta, type LineaResumen, type TipoVenta } from '@/services/ventas';
+import { newId, nowIsoUtc } from './base';
+import { enqueueOutbox, enqueueOutboxSync } from './outbox';
+
+export interface CrearVentaInput {
+  clienteId: string;
+  tipo: TipoVenta;
+  lineas: LineaResumen[];
+  notas?: string | null;
+}
+
+export interface LineaVentaDetalle extends VentaLinea {
+  productoNombre: string;
+}
+
+export interface VentaConDetalle extends Venta {
+  lineas: LineaVentaDetalle[];
+  clienteNombre: string;
+  pagosSum: number;
+}
+
+async function areaPorDefecto(clienteId: string): Promise<string | null> {
+  const db = getDb();
+  const rows = await db
+    .select({ areaVentaId: cliente_area_venta.area_venta_id })
+    .from(cliente_area_venta)
+    .where(and(eq(cliente_area_venta.cliente_id, clienteId), isNull(cliente_area_venta.deleted_at)))
+    .limit(1);
+  return rows[0]?.areaVentaId ?? null;
+}
+
+/** `ventas.area_venta_id` es opcional: si el cliente no tiene área, la venta se guarda sin ella. */
+
+export async function crearVenta(input: CrearVentaInput): Promise<string> {
+  const db = getDb();
+  const id = newId();
+  const now = nowIsoUtc();
+  const total = redondear(input.lineas.reduce((acc, l) => acc + l.subtotal, 0));
+  const areaId = await areaPorDefecto(input.clienteId);
+
+  db.transaction((tx) => {
+    tx.insert(ventas)
+      .values({
+        id,
+        cliente_id: input.clienteId,
+        area_venta_id: areaId,
+        numero: null,
+        tipo: input.tipo,
+        estado: estadoVenta(input.tipo),
+        total,
+        saldo: saldoVenta(input.tipo, total),
+        fecha_venta: now,
+        notas: input.notas ?? null,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+        version: 1,
+      })
+      .run();
+
+    for (const linea of input.lineas) {
+      tx.insert(venta_lineas)
+        .values({
+          id: newId(),
+          venta_id: id,
+          producto_id: linea.productoId,
+          cantidad: linea.cantidad,
+          precio_unitario: linea.precioUnitario,
+          subtotal: linea.subtotal,
+          created_at: now,
+          updated_at: now,
+          deleted_at: null,
+          version: 1,
+        })
+        .run();
+    }
+
+    enqueueOutboxSync(
+      {
+        entity_type: 'venta',
+        entity_id: id,
+        action: 'create',
+        payload: {
+          id,
+          cliente_id: input.clienteId,
+          area_venta_id: areaId,
+          tipo: input.tipo,
+          total,
+          saldo: saldoVenta(input.tipo, total),
+          lineas: input.lineas.map((l) => ({
+            producto_id: l.productoId,
+            cantidad: l.cantidad,
+            precio_unitario: l.precioUnitario,
+            subtotal: l.subtotal,
+          })),
+        },
+      },
+      tx,
+    );
+  });
+
+  return id;
+}
+
+export async function listVentasDeCliente(clienteId: string, limite = 20): Promise<VentaConDetalle[]> {
+  const db = getDb();
+  const rows = await db
+    .select({ venta: ventas, clienteNombre: clientes.nombre })
+    .from(ventas)
+    .innerJoin(clientes, eq(clientes.id, ventas.cliente_id))
+    .where(and(eq(ventas.cliente_id, clienteId), isNull(ventas.deleted_at)))
+    .orderBy(desc(ventas.fecha_venta))
+    .limit(limite);
+
+  if (rows.length === 0) return [];
+
+  const ids = rows.map((r) => r.venta.id);
+  const lineas = await db
+    .select({ linea: venta_lineas, productoNombre: productos.nombre })
+    .from(venta_lineas)
+    .leftJoin(productos, eq(productos.id, venta_lineas.producto_id))
+    .where(and(sql`${venta_lineas.venta_id} IN ${ids}`, isNull(venta_lineas.deleted_at)));
+
+  const porVenta = new Map<string, LineaVentaDetalle[]>();
+  for (const { linea, productoNombre } of lineas) {
+    const lista = porVenta.get(linea.venta_id) ?? [];
+    lista.push({ ...linea, productoNombre: productoNombre ?? 'Producto eliminado' });
+    porVenta.set(linea.venta_id, lista);
+  }
+
+  const pagosRows = await db
+    .select({ venta_id: pagos.venta_id, monto: pagos.monto })
+    .from(pagos)
+    .where(and(ids.length>0 ? inArray(pagos.venta_id, ids) : sql`false`, isNull(pagos.deleted_at)));
+
+  const pagosPorVenta = new Map<string, number>();
+  for (const { venta_id, monto } of pagosRows) {
+    if (venta_id) pagosPorVenta.set(venta_id, (pagosPorVenta.get(venta_id) ?? 0) + (monto ?? 0));
+  }
+
+  return rows.map((r) => {
+    const pagosSum = pagosPorVenta.get(r.venta.id) ?? 0;
+    const deuda = r.venta.estado === 'abierta' ? Math.max(0, redondear(r.venta.total - pagosSum)) : 0;
+    return {
+      ...r.venta,
+      saldo: deuda,
+      clienteNombre: r.clienteNombre,
+      lineas: porVenta.get(r.venta.id) ?? [],
+      pagosSum,
+    };
+  });
+}
+
+export async function saldoCliente(clienteId: string): Promise<number> {
+  const db = getDb();
+  const pagado = sql`COALESCE((SELECT SUM(${pagos.monto}) FROM ${pagos} WHERE ${pagos.venta_id} = ${ventas.id} AND ${pagos.deleted_at} IS NULL), 0)`;
+  const rows = await db
+    .select({ saldo: sql<number>`COALESCE(SUM(MAX(0, ${ventas.total} - ${pagado})), 0)` })
+    .from(ventas)
+    .where(and(eq(ventas.cliente_id, clienteId), eq(ventas.estado, 'abierta'), isNull(ventas.deleted_at)));
+  return redondear(rows[0]?.saldo ?? 0);
+}
+
+export async function anularVenta(id: string): Promise<void> {
+  const db = getDb();
+  const now = nowIsoUtc();
+  await db
+    .update(ventas)
+    .set({ estado: 'anulada', saldo: 0, updated_at: now, version: sql`${ventas.version} + 1` })
+    .where(eq(ventas.id, id));
+  await enqueueOutbox({ entity_type: 'venta', entity_id: id, action: 'delete', payload: { id } });
+}

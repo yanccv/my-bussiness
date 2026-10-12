@@ -1,0 +1,49 @@
+# Contexto de build: solo lo necesario para compilar la APK.
+# Todo lo que se regenera durante el build se excluye para no invalidar la cache.
+
+# deps de terceros: se reinstalan con npm ci dentro de la imagen
+node_modules/
+.npm/
+
+# artefactos y resultados de builds
+artifacts/
+*.apk
+*.aab
+dist/
+.expo/
+.expo-shared/
+web-build/
+
+# nativo generado y cachés de gradle: se regenera con `expo prebuild`
+android/
+ios/
+android/.gradle/
+android/build/
+android/app/build/
+android/.cxx/
+android/local.properties
+
+# control de versiones e IDE
+.git/
+.gitignore
+.vscode/
+.idea/
+*.iml
+
+# logs, cache y metadatos del sistema
+*.log
+npm-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+
+# entorno y secretos: nunca deben entrar en la imagen
+.env
+.env.*
+*.keystore
+*.jks
+keystore.properties
+
+# dockerfiles anidados
+Dockerfile*
+.dockerignore
