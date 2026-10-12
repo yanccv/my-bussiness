@@ -1,9 +1,10 @@
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAsyncData } from '@/hooks/data';
-import { ventasParaReporte } from '@/repositories/reportes';
-import { rangoMesUtc, resumenMensual, type ResumenMensual } from '@/services/reportes';
+import { gastosParaReporte, ventasParaReporte } from '@/repositories/reportes';
+import { rangoMesUtc, resumenGastos, resumenMensual, type ResumenGastos, type ResumenMensual } from '@/services/reportes';
 
 const MESES = [
   'enero',
@@ -35,14 +36,23 @@ export default function ReporteMensualScreen() {
   const [periodo, setPeriodo] = useState({ anio: ahora.getFullYear(), mes: ahora.getMonth() + 1 });
   const esMesActual = periodo.anio === ahora.getFullYear() && periodo.mes === ahora.getMonth() + 1;
 
-  const loader = useCallback(async (): Promise<ResumenMensual> => {
+  const loader = useCallback(async (): Promise<ResumenMensual & { gastos: ResumenGastos }> => {
     const { desde, hasta } = rangoMesUtc(periodo.anio, periodo.mes);
-    const ventas = await ventasParaReporte(desde, hasta);
-    return resumenMensual(ventas, periodo.anio, periodo.mes);
+    const [ventas, gastos] = await Promise.all([
+      ventasParaReporte(desde, hasta),
+      gastosParaReporte(desde, hasta),
+    ]);
+    return { ...resumenMensual(ventas, periodo.anio, periodo.mes), gastos: resumenGastos(gastos) };
   }, [periodo.anio, periodo.mes]);
 
-  const { data, loading, error } = useAsyncData(loader);
+  const { data, loading, error, reload } = useAsyncData(loader);
   const dias = Array.from({ length: data?.diasEnMes ?? 0 }, (_, i) => i + 1);
+
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
 
   return (
     <View style={styles.container}>
@@ -76,6 +86,18 @@ export default function ReporteMensualScreen() {
           <Text style={styles.desgloseTexto}>Contado: {(data?.totalContado ?? 0).toFixed(2)}</Text>
           <Text style={styles.desgloseTexto}>Crédito: {(data?.totalCredito ?? 0).toFixed(2)}</Text>
           <Text style={styles.desgloseTexto}>{data?.cantidadVentas ?? 0} ventas</Text>
+        </View>
+
+        <View style={styles.gastosBloque}>
+          <View style={styles.gastosFila}>
+            <Text style={styles.totalLabel}>Gastos del mes</Text>
+            <Text style={styles.gastosMonto}>{(data?.gastos.total ?? 0).toFixed(2)}</Text>
+          </View>
+          <View style={styles.desglose}>
+            <Text style={styles.desgloseTexto}>Productos: {(data?.gastos.totalProducto ?? 0).toFixed(2)}</Text>
+            <Text style={styles.desgloseTexto}>Materia prima: {(data?.gastos.totalMateriaPrima ?? 0).toFixed(2)}</Text>
+            <Text style={styles.desgloseTexto}>{data?.gastos.cantidad ?? 0} gastos</Text>
+          </View>
         </View>
       </View>
 
@@ -185,6 +207,9 @@ const styles = StyleSheet.create({
   totalMonto: { fontSize: 24, fontWeight: '800' },
   desglose: { flexDirection: 'row', gap: 14, marginTop: 8, flexWrap: 'wrap' },
   desgloseTexto: { fontSize: 12, color: '#374151' },
+  gastosBloque: { marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#e5e7eb' },
+  gastosFila: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  gastosMonto: { fontSize: 20, fontWeight: '800', color: '#b45309' },
   matrizMarco: { flex: 1, borderWidth: StyleSheet.hairlineWidth, borderColor: '#e5e7eb', borderRadius: 8, overflow: 'hidden' },
   matrizFila: { flexDirection: 'row' },
   filaDias: { flexDirection: 'row' },

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { getDb } from '@/db/client';
 import { cliente_area_venta, clientes, pagos, productos, venta_lineas, ventas } from '@/db/schema';
 import type { Venta, VentaLinea } from '@/db/schema';
@@ -10,7 +10,7 @@ import {
   type TipoVenta,
 } from '@/services/ventas';
 import { newId, nowIsoUtc } from './base';
-import { enqueueOutbox, enqueueOutboxSync } from './outbox';
+import { enqueueOutboxSync } from './outbox';
 
 export interface CrearVentaInput {
   clienteId: string;
@@ -169,9 +169,30 @@ export async function listVentasDeCliente(clienteId: string, limite = 20): Promi
     .orderBy(desc(ventas.fecha_venta))
     .limit(limite);
 
-  if (rows.length === 0) return [];
+  return hidratarVentas(rows);
+}
 
+/** Ventas (incluidas anuladas) dentro de [desdeIso, hastaIso), con detalle y nombre de cliente. */
+export async function listVentasDelRango(desdeIso: string, hastaIso: string, limite = 500): Promise<VentaConDetalle[]> {
+  const db = getDb();
+  const rows = await db
+    .select({ venta: ventas, clienteNombre: clientes.nombre })
+    .from(ventas)
+    .innerJoin(clientes, eq(clientes.id, ventas.cliente_id))
+    .where(and(gte(ventas.fecha_venta, desdeIso), lt(ventas.fecha_venta, hastaIso), isNull(ventas.deleted_at)))
+    .orderBy(desc(ventas.fecha_venta))
+    .limit(limite);
+
+  return hidratarVentas(rows);
+}
+
+async function hidratarVentas(
+  rows: { venta: Venta; clienteNombre: string }[],
+): Promise<VentaConDetalle[]> {
+  if (rows.length === 0) return [];
+  const db = getDb();
   const ids = rows.map((r) => r.venta.id);
+
   const lineas = await db
     .select({ linea: venta_lineas, productoNombre: productos.nombre })
     .from(venta_lineas)
@@ -188,7 +209,7 @@ export async function listVentasDeCliente(clienteId: string, limite = 20): Promi
   const pagosRows = await db
     .select({ venta_id: pagos.venta_id, monto: pagos.monto })
     .from(pagos)
-    .where(and(ids.length>0 ? inArray(pagos.venta_id, ids) : sql`false`, isNull(pagos.deleted_at)));
+    .where(and(inArray(pagos.venta_id, ids), isNull(pagos.deleted_at)));
 
   const pagosPorVenta = new Map<string, number>();
   for (const { venta_id, monto } of pagosRows) {
@@ -218,12 +239,42 @@ export async function saldoCliente(clienteId: string): Promise<number> {
   return redondear(rows[0]?.saldo ?? 0);
 }
 
+/**
+ * Anula una venta (soft delete lógico vía estado), devuelve el stock de cada
+ * línea y encola el outbox dentro de la MISMA transacción síncrona.
+ * Idempotente: si ya estaba anulada no vuelve a tocar stock ni outbox.
+ */
 export async function anularVenta(id: string): Promise<void> {
   const db = getDb();
   const now = nowIsoUtc();
-  await db
-    .update(ventas)
-    .set({ estado: 'anulada', saldo: 0, updated_at: now, version: sql`${ventas.version} + 1` })
-    .where(eq(ventas.id, id));
-  await enqueueOutbox({ entity_type: 'venta', entity_id: id, action: 'delete', payload: { id } });
+
+  db.transaction((tx) => {
+    const actual = tx
+      .select({ estado: ventas.estado })
+      .from(ventas)
+      .where(and(eq(ventas.id, id), isNull(ventas.deleted_at)))
+      .get();
+
+    if (!actual || actual.estado === 'anulada') return;
+
+    tx.update(ventas)
+      .set({ estado: 'anulada', saldo: 0, updated_at: now, version: sql`${ventas.version} + 1` })
+      .where(eq(ventas.id, id))
+      .run();
+
+    const aReponer = tx
+      .select({ productoId: venta_lineas.producto_id, cantidad: venta_lineas.cantidad })
+      .from(venta_lineas)
+      .where(and(eq(venta_lineas.venta_id, id), isNull(venta_lineas.deleted_at)))
+      .all();
+
+    for (const linea of aReponer) {
+      tx.update(productos)
+        .set({ stock: sql`${productos.stock} + ${linea.cantidad}`, updated_at: now })
+        .where(eq(productos.id, linea.productoId))
+        .run();
+    }
+
+    enqueueOutboxSync({ entity_type: 'venta', entity_id: id, action: 'delete', payload: { id } }, tx);
+  });
 }

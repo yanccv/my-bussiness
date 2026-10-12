@@ -72,7 +72,7 @@ export default function VentasPorClienteScreen() {
   const confirmarAnular = (venta: VentaConDetalle) => {
     Alert.alert(
       'Eliminar venta',
-      `¿Eliminar la venta del ${formatearFecha(venta.fecha_venta)} por ${venta.total.toFixed(2)}?\n\nSe anulará: dejará de contar en reportes y morosos (el historial se conserva).`,
+      `¿Eliminar la venta del ${formatearFecha(venta.fecha_venta)} por ${venta.total.toFixed(2)}?\n\nSe anulará: dejará de contar en reportes y morosos, y se devolverá el stock de los productos (el historial se conserva).`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {

@@ -1,7 +1,8 @@
 import { and, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { getDb } from '@/db/client';
-import { productos, venta_lineas, ventas } from '@/db/schema';
-import type { LineaReporte, VentaParaReporte } from '@/services/reportes';
+import { gastos, productos, venta_lineas, ventas } from '@/db/schema';
+import type { GastoParaReporte, LineaReporte, VentaParaReporte } from '@/services/reportes';
+import type { TipoGasto } from '@/services/gastos';
 import type { TipoVenta } from '@/services/ventas';
 
 /**
@@ -60,5 +61,34 @@ export async function ventasParaReporte(desdeIso: string, hastaIso: string): Pro
     total: f.total,
     fecha_venta: f.fecha_venta,
     lineas: porVenta.get(f.id) ?? [],
+  }));
+}
+
+/**
+ * Gastos no anulados dentro de [desdeIso, hastaIso) para los reportes.
+ * Solo lectura.
+ */
+export async function gastosParaReporte(desdeIso: string, hastaIso: string): Promise<GastoParaReporte[]> {
+  const db = getDb();
+  const filas = await db
+    .select({
+      tipo: gastos.tipo,
+      monto: gastos.monto,
+      fecha_gasto: gastos.fecha_gasto,
+    })
+    .from(gastos)
+    .where(
+      and(
+        gte(gastos.fecha_gasto, desdeIso),
+        lt(gastos.fecha_gasto, hastaIso),
+        isNull(gastos.deleted_at),
+      ),
+    )
+    .orderBy(gastos.fecha_gasto);
+
+  return filas.map((f) => ({
+    tipo: f.tipo as TipoGasto,
+    monto: f.monto,
+    fecha_gasto: f.fecha_gasto,
   }));
 }

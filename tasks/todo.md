@@ -104,3 +104,23 @@
   - Acceptance: al confirmar venta a crédito se habilita campo opcional de abono; el saldo resultante = total − abono; abono ≤ total (si cubre el total, la venta queda cerrada); se guarda un pago "Abono inicial" en la misma transacción que la venta
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + npm run apk + adb install + uiautomator
   - Files: src/services/ventas.ts(+test), src/repositories/ventas.ts, src/components/ConfirmarVentaModal.tsx, src/app/(tabs)/ventas.tsx, SPEC-core.md
+
+- [x] T022: Reporte diario con detalle de ventas y anular
+  - Acceptance: el reporte diario lista cada venta del día (cliente, hora, tipo, estado, líneas, pagado, deuda) y permite anular una venta con confirmación; deja de contar en el resumen al anular
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + npm run apk + adb install + uiautomator
+  - Files: src/repositories/ventas.ts (listVentasDelRango + hidratarVentas), src/app/(tabs)/reportes/diario.tsx, SPEC-core.md
+
+- [x] T023: Pestaña Ajustes + Reposición de inventario (productos fabricados)
+  - Acceptance: nueva pestaña Ajustes (barra: Ventas, Maestros, Gastos, Morosos, Reportes, Ajustes); botón "Reposición de inventario"; marcar productos como "fabricado" en Maestros → Productos; registrar reposición (1..N productos + cantidad) suma stock sin costo; anular revierte stock; outbox 'reposicion'
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + npm run apk + adb install + uiautomator
+  - Files: SPEC-reposicion.md, src/db/schema.ts (fabricado + reposiciones + reposicion_lineas), 0007_easy_namorita.sql, src/services/reposiciones.ts+test, src/repositories/reposiciones.ts, src/components/ReposicionFormModal.tsx, src/app/(tabs)/ajustes/*, src/app/(tabs)/_layout.tsx, src/app/(tabs)/maestros/productos.tsx, src/repositories/productos.ts, src/sync/types.ts
+
+- [x] T024: Anular venta devuelve stock + refresco al enfocar pestañas
+  - Acceptance: anularVenta revierte stock de cada línea en la misma transacción síncrona con el outbox; idempotente (reanular no suma de nuevo); las pantallas de Reposición y Productos recargan al recuperar el foco (un producto marcado como fabricado en Maestros aparece sin reiniciar la app)
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + npm run apk + adb install + uiautomator (venta descuenta 1→0; anular devuelve 0→1)
+  - Files: src/repositories/ventas.ts (anularVenta), src/app/(tabs)/reportes/diario.tsx, src/app/(tabs)/reportes/clientes.tsx, src/app/(tabs)/ajustes/reposicion.tsx (useFocusEffect), src/app/(tabs)/maestros/productos.tsx (useFocusEffect), SPEC-core.md
+
+- [x] T025: Gastos por tipo en reportes diario y mensual
+  - Acceptance: los reportes diario (día mostrado) y mensual (mes seleccionado) muestran el total de gastos no anulados y su desglose por tipo (producto / materia prima) y cantidad; se calcula con datos del periodo vía `gastosParaReporte` + `resumenGastos`
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (134 tests) + APK en dispositivo (desglose visible en diario y mensual; recarga al enfocar tras registrar/anular gasto)
+  - Files: src/services/reportes.ts (+test), src/repositories/reportes.ts (gastosParaReporte), src/app/(tabs)/reportes/diario.tsx (+useFocusEffect), src/app/(tabs)/reportes/mensual.tsx (+useFocusEffect), SPEC-core.md, SPEC-gastos.md

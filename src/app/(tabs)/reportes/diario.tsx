@@ -1,9 +1,11 @@
 import { useCallback, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAsyncData } from '@/hooks/data';
-import { ventasParaReporte } from '@/repositories/reportes';
-import { rangoDiaUtc, resumenDiario, type ResumenDiario } from '@/services/reportes';
+import { gastosParaReporte, ventasParaReporte } from '@/repositories/reportes';
+import { anularVenta, listVentasDelRango, type VentaConDetalle } from '@/repositories/ventas';
+import { rangoDiaUtc, resumenDiario, resumenGastos, type ResumenDiario, type ResumenGastos } from '@/services/reportes';
 import { fechaIsoLocal, hoyIso } from '@/services/promociones';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -22,10 +24,28 @@ const MESES = [
   'diciembre',
 ];
 
+const ETIQUETA_ESTADO: Record<string, string> = {
+  abierta: 'Abierta',
+  cerrada: 'Pagada',
+  anulada: 'Anulada',
+};
+
+interface DatosDia {
+  resumen: ResumenDiario;
+  gastos: ResumenGastos;
+  ventas: VentaConDetalle[];
+}
+
 function etiquetaFecha(clave: string): string {
   const [y, m, d] = clave.split('-').map(Number);
   const date = new Date(y, m - 1, d);
   return `${DIAS[date.getDay()]} ${d} de ${MESES[m - 1]} ${y}`;
+}
+
+function hora(fechaIso: string): string {
+  const d = new Date(fechaIso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
 }
 
 function moverDias(clave: string, dias: number): string {
@@ -37,13 +57,49 @@ export default function ReporteDiarioScreen() {
   const [fecha, setFecha] = useState(hoyIso);
   const esHoy = fecha === hoyIso();
 
-  const loader = useCallback(async (): Promise<ResumenDiario> => {
+  const loader = useCallback(async (): Promise<DatosDia> => {
     const { desde, hasta } = rangoDiaUtc(fecha);
-    const ventas = await ventasParaReporte(desde, hasta);
-    return resumenDiario(ventas, fecha);
+    const [paraReporte, gastos, ventas] = await Promise.all([
+      ventasParaReporte(desde, hasta),
+      gastosParaReporte(desde, hasta),
+      listVentasDelRango(desde, hasta),
+    ]);
+    return { resumen: resumenDiario(paraReporte, fecha), gastos: resumenGastos(gastos), ventas };
   }, [fecha]);
 
-  const { data, loading, error } = useAsyncData(loader);
+  const { data, loading, error, reload } = useAsyncData(loader);
+
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
+
+  const resumen = data?.resumen;
+  const gastos = data?.gastos;
+  const ventas = data?.ventas ?? [];
+
+  const confirmarAnular = (venta: VentaConDetalle) => {
+    Alert.alert(
+      'Eliminar venta',
+      `¿Eliminar la venta de ${venta.clienteNombre} por ${venta.total.toFixed(2)}?\n\nSe anulará: dejará de contar en reportes y morosos, y se devolverá el stock de los productos (el historial se conserva).`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await anularVenta(venta.id);
+              await reload();
+            } catch (e) {
+              Alert.alert('Error', e instanceof Error ? e.message : String(e));
+            }
+          },
+        },
+      ],
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -69,22 +125,34 @@ export default function ReporteDiarioScreen() {
         <Text style={styles.mensajeError}>{error}</Text>
       ) : (
         <FlatList
-          data={data?.productos ?? []}
+          data={resumen?.productos ?? []}
           keyExtractor={(item) => item.productoId}
           ListHeaderComponent={
             <View style={styles.tarjeta}>
               <View style={styles.totalFila}>
                 <Text style={styles.totalLabel}>Total vendido</Text>
-                <Text style={styles.totalMonto}>{(data?.total ?? 0).toFixed(2)}</Text>
+                <Text style={styles.totalMonto}>{(resumen?.total ?? 0).toFixed(2)}</Text>
               </View>
               <View style={styles.desglose}>
                 <Text style={styles.desgloseTexto}>
-                  Contado: {(data?.totalContado ?? 0).toFixed(2)}
+                  Contado: {(resumen?.totalContado ?? 0).toFixed(2)}
                 </Text>
                 <Text style={styles.desgloseTexto}>
-                  Crédito: {(data?.totalCredito ?? 0).toFixed(2)}
+                  Crédito: {(resumen?.totalCredito ?? 0).toFixed(2)}
                 </Text>
-                <Text style={styles.desgloseTexto}>{data?.cantidadVentas ?? 0} ventas</Text>
+                <Text style={styles.desgloseTexto}>{resumen?.cantidadVentas ?? 0} ventas</Text>
+              </View>
+
+              <View style={styles.gastosBloque}>
+                <View style={styles.gastosFila}>
+                  <Text style={styles.totalLabel}>Gastos del día</Text>
+                  <Text style={styles.gastosMonto}>{(gastos?.total ?? 0).toFixed(2)}</Text>
+                </View>
+                <View style={styles.desglose}>
+                  <Text style={styles.desgloseTexto}>Productos: {(gastos?.totalProducto ?? 0).toFixed(2)}</Text>
+                  <Text style={styles.desgloseTexto}>Materia prima: {(gastos?.totalMateriaPrima ?? 0).toFixed(2)}</Text>
+                  <Text style={styles.desgloseTexto}>{gastos?.cantidad ?? 0} gastos</Text>
+                </View>
               </View>
             </View>
           }
@@ -102,8 +170,70 @@ export default function ReporteDiarioScreen() {
               </View>
             </View>
           )}
+          ListFooterComponent={
+            ventas.length === 0 ? null : (
+              <View style={styles.ventasWrap}>
+                <Text style={styles.seccion}>Detalle de ventas ({ventas.length})</Text>
+                {ventas.map((venta) => (
+                  <VentaDia key={venta.id} venta={venta} onAnular={() => confirmarAnular(venta)} />
+                ))}
+              </View>
+            )
+          }
         />
       )}
+    </View>
+  );
+}
+
+function VentaDia({ venta, onAnular }: { venta: VentaConDetalle; onAnular: () => void }) {
+  const anulada = venta.estado === 'anulada';
+  return (
+    <View style={[styles.venta, anulada && styles.ventaAnulada]}>
+      <View style={styles.ventaHeader}>
+        <Text style={styles.ventaCliente} numberOfLines={1}>
+          {venta.clienteNombre}
+        </Text>
+        <View style={styles.badges}>
+          <Text style={styles.ventaHora}>{hora(venta.fecha_venta)}</Text>
+          <Text style={[styles.badge, venta.tipo === 'contado' ? styles.badgeContado : styles.badgeCredito]}>
+            {venta.tipo === 'contado' ? 'Contado' : 'Crédito'}
+          </Text>
+          <Text style={[styles.badge, anulada ? styles.badgeAnulada : styles.badgeEstado]}>
+            {ETIQUETA_ESTADO[venta.estado] ?? venta.estado}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.lineas}>
+        {venta.lineas.map((linea, idx) => (
+          <View key={`${venta.id}-${idx}`} style={styles.linea}>
+            <Text style={styles.lineaCantidad}>{linea.cantidad}</Text>
+            <Text style={styles.lineaNombre} numberOfLines={1}>
+              {linea.productoNombre}
+            </Text>
+            <Text style={styles.lineaSubtotal}>{linea.subtotal.toFixed(2)}</Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.ventaFooter}>
+        <View style={styles.ventaMontos}>
+          <Text style={styles.ventaTotal}>Total: {venta.total.toFixed(2)}</Text>
+          {!anulada && venta.pagosSum > 0 ? (
+            <Text style={styles.ventaPagado}>Pagado: {venta.pagosSum.toFixed(2)}</Text>
+          ) : null}
+          {!anulada && (venta.saldo ?? 0) > 0 ? (
+            <Text style={styles.ventaDeuda}>Deuda: {venta.saldo.toFixed(2)}</Text>
+          ) : null}
+        </View>
+        {!anulada && (
+          <Pressable style={styles.eliminar} onPress={onAnular} hitSlop={6}>
+            <MaterialCommunityIcons name="trash-can-outline" size={18} color="#b91c1c" />
+            <Text style={styles.eliminarTexto}>Eliminar</Text>
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -121,11 +251,39 @@ const styles = StyleSheet.create({
   totalMonto: { fontSize: 24, fontWeight: '800' },
   desglose: { flexDirection: 'row', gap: 14, marginTop: 8, flexWrap: 'wrap' },
   desgloseTexto: { fontSize: 12, color: '#374151' },
+  gastosBloque: { marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#e5e7eb' },
+  gastosFila: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  gastosMonto: { fontSize: 20, fontWeight: '800', color: '#b45309' },
   fila: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e7eb' },
   nombre: { flex: 1, fontSize: 15, fontWeight: '600' },
   filaDerecha: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
   cantidad: { fontSize: 13, color: '#6b7280', minWidth: 32, textAlign: 'right' },
   monto: { fontSize: 15, fontWeight: '700', minWidth: 64, textAlign: 'right' },
+  ventasWrap: { marginTop: 16 },
+  seccion: { fontSize: 13, fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', marginBottom: 8 },
+  venta: { borderWidth: StyleSheet.hairlineWidth, borderColor: '#e5e7eb', borderRadius: 10, padding: 12, marginBottom: 10 },
+  ventaAnulada: { opacity: 0.55, backgroundColor: '#f3f4f6' },
+  ventaHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 },
+  ventaCliente: { flex: 1, fontSize: 14, fontWeight: '700' },
+  ventaHora: { fontSize: 12, color: '#6b7280' },
+  badges: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  badge: { fontSize: 10, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' },
+  badgeCredito: { backgroundColor: '#fef3c7', color: '#92400e' },
+  badgeContado: { backgroundColor: '#dcfce7', color: '#166534' },
+  badgeEstado: { backgroundColor: '#e0e7ff', color: '#3730a3' },
+  badgeAnulada: { backgroundColor: '#e5e7eb', color: '#6b7280' },
+  lineas: { gap: 4 },
+  linea: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  lineaCantidad: { fontWeight: '700', minWidth: 28, textAlign: 'right' },
+  lineaNombre: { flex: 1 },
+  lineaSubtotal: { fontWeight: '600', minWidth: 64, textAlign: 'right' },
+  ventaFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 8 },
+  ventaMontos: { gap: 2 },
+  ventaTotal: { fontSize: 13, fontWeight: '700' },
+  ventaPagado: { fontSize: 12, color: '#166534' },
+  ventaDeuda: { fontSize: 12, color: '#b45309', fontWeight: '600' },
+  eliminar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8 },
+  eliminarTexto: { fontSize: 13, color: '#b91c1c', fontWeight: '600' },
   mensaje: { textAlign: 'center', padding: 24, color: '#6b7280' },
   mensajeError: { textAlign: 'center', padding: 24, color: '#b91c1c' },
 });

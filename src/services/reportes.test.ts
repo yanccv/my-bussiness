@@ -5,7 +5,9 @@ import {
   rangoDiaUtc,
   rangoMesUtc,
   resumenDiario,
+  resumenGastos,
   resumenMensual,
+  type GastoParaReporte,
   type LineaReporte,
   type VentaParaReporte,
 } from '@/services/reportes';
@@ -86,6 +88,26 @@ describe('resumenMensual', () => {
     expect(r.cantidadVentas).toBe(3);
     expect(r.diasEnMes).toBe(31);
     expect(Object.keys(r.totalesPorDia)).toHaveLength(31);
+  });
+});
+
+describe('resumenGastos', () => {
+  function gasto(tipo: GastoParaReporte['tipo'], monto: number): GastoParaReporte {
+    return { tipo, monto, fecha_gasto: new Date(2026, 2, 5, 12, 0, 0).toISOString() };
+  }
+
+  it('suma el total y desglosa por tipo', () => {
+    const r = resumenGastos([gasto('producto', 100), gasto('materia_prima', 40), gasto('producto', 60)]);
+    expect(r).toEqual({ total: 200, totalProducto: 160, totalMateriaPrima: 40, cantidad: 3 });
+  });
+
+  it('devuelve ceros sin gastos', () => {
+    expect(resumenGastos([])).toEqual({ total: 0, totalProducto: 0, totalMateriaPrima: 0, cantidad: 0 });
+  });
+
+  it('redondea a 2 decimales', () => {
+    const r = resumenGastos([gasto('producto', 0.1), gasto('materia_prima', 0.2)]);
+    expect(r.total).toBe(0.3);
   });
 });
 

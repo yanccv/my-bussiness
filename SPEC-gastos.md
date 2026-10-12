@@ -132,5 +132,5 @@ resumenCompra({ modo: 'bulto', cantidadBultos: 2, unidadesPorBulto: 12, costoUni
 
 - ¿Costos por unidad/bulto se quieren guardar también en el producto (margen)? → por
   ahora no; solo se registra en el gasto.
-- ¿Reporte mensual de gastos por tipo? Fuera de alcance ahora (se puede añadir luego al hub Reportes).
+- ¿Reporte de gastos por tipo? **Implementado**: los reportes diario y mensual (hub Reportes) muestran el total y el desglose por tipo (`producto` / `materia_prima`) del periodo (ver `SPEC-core.md`).
 - ¿Compras fraccionadas (medias unidades)? Stock está en `real`; hoy se permite, sin decimales forzados.

@@ -1,4 +1,5 @@
 import { fechaIsoLocal, redondear } from './promociones';
+import type { TipoGasto } from './gastos';
 import type { TipoVenta } from './ventas';
 
 export interface LineaReporte {
@@ -63,6 +64,19 @@ export interface ResumenMensual {
   totalesPorDia: Record<number, TotalDia>;
 }
 
+export interface GastoParaReporte {
+  tipo: TipoGasto;
+  monto: number;
+  fecha_gasto: string;
+}
+
+export interface ResumenGastos {
+  total: number;
+  totalProducto: number;
+  totalMateriaPrima: number;
+  cantidad: number;
+}
+
 export interface RangoUtc {
   desde: string;
   hasta: string;
@@ -120,6 +134,21 @@ export function resumenDiario(ventas: VentaParaReporte[], fecha: string): Resume
     cantidadVentas: delDia.length,
     productos: ordenarProductos([...acumulado.values()]),
   };
+}
+
+/** Total de gastos de un periodo con desglose por tipo (`producto` | `materia_prima`). */
+export function resumenGastos(gastos: GastoParaReporte[]): ResumenGastos {
+  let total = 0;
+  let totalProducto = 0;
+  let totalMateriaPrima = 0;
+
+  for (const gasto of gastos) {
+    total = redondear(total + gasto.monto);
+    if (gasto.tipo === 'producto') totalProducto = redondear(totalProducto + gasto.monto);
+    else if (gasto.tipo === 'materia_prima') totalMateriaPrima = redondear(totalMateriaPrima + gasto.monto);
+  }
+
+  return { total, totalProducto, totalMateriaPrima, cantidad: gastos.length };
 }
 
 export function resumenMensual(ventas: VentaParaReporte[], anio: number, mes: number): ResumenMensual {

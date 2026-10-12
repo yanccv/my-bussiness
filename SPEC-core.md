@@ -122,12 +122,14 @@ intercambiables (51 px = 24 dp, no 51 dp).
 
 ## Navegación
 
-- La barra inferior tiene 5 pestañas: **Ventas**, **Maestros**, **Gastos**, **Morosos**, **Reportes**.
+- La barra inferior tiene 6 pestañas: **Ventas**, **Maestros**, **Gastos**, **Morosos**, **Reportes**, **Ajustes**.
 - **Maestros** es un `Stack` con un hub (`index`) y las pantallas de datos maestros:
   **Productos**, **Clientes**, **Áreas** y **Promociones** (antes eran pestañas propias).
   El tab lleva `headerShown: false` y el `Stack` anidado aporta el header y el botón «+».
 - **Gastos** es una pestaña propia (lista + botón «+»), ver `SPEC-gastos.md`.
 - **Reportes** sigue el mismo patrón (hub + `Stack` anidado).
+- **Ajustes** es un `Stack` con hub y una sola acción: **Reposición de inventario**
+  (productos fabricados), ver `SPEC-reposicion.md`.
 
 ## Modales y barras del sistema
 
@@ -168,8 +170,10 @@ obvios y cuestan una compilación de ~25 min cada vez que se olvidan:
 - **Crédito por defecto**: este flujo está pensado para **clientes con crédito**. El conteo por toques acumula cantidad vendida a ese cliente (líneas de venta) sin exigir pago inmediato en ese acto.
 - **Abono inicial (crédito)**: al confirmar una venta a crédito se habilita un campo **opcional** para abonar una cantidad. Si se deja vacío, toda la venta queda pendiente; si se abona, el saldo del cliente se reduce en ese monto. El abono no puede superar el total; si lo cubre completo, la venta queda `cerrada` (saldo 0). Se registra como `pago` con nota "Abono inicial" en la misma transacción que la venta.
 - **Multi-área**: un mismo cliente puede pertenecer a **más de una área de venta**. Debe existir **registro de áreas** y permitir **asignar/agregar clientes a dichas áreas**.
-- **Stock**: las ventas **descuentan stock** de cada producto vendido. Si queda por debajo de 0 se **avisa** (en el modal de confirmación) pero **se permite** guardar. Las compras de productos (pestaña **Gastos**, ver `SPEC-gastos.md`) **suman stock**, y anular un gasto de producto lo **revierte**. Ver `src/repositories/ventas.ts` y `src/repositories/gastos.ts`.
+- **Stock**: las ventas **descuentan stock** de cada producto vendido. Si queda por debajo de 0 se **avisa** (en el modal de confirmación) pero **se permite** guardar. Las compras de productos (pestaña **Gastos**, ver `SPEC-gastos.md`) **suman stock**, y anular un gasto de producto lo **revierte**. **Anular una venta devuelve el stock** de sus líneas (idempotente: reanular no vuelve a sumar). Ver `src/repositories/ventas.ts` y `src/repositories/gastos.ts`.
 - **Morosos**: ventas a crédito con **saldo pendiente** (total venta > total pagos) se consideran morosos. Criterio base: `saldo = total_venta - sum(pagos) > 0` (con fechas). Refinar umbrales si necesario durante implementación.
+- **Reporte diario — detalle de ventas**: además del resumen (total, contado/crédito, productos agrupados), el reporte diario lista cada **venta del día** (cliente, hora, tipo, estado, líneas, pagado y deuda) y permite **anular** una venta con confirmación (soft-delete: pasa a `anulada`, deja de contar en reportes/morosos y **devuelve el stock** de sus líneas; el historial se conserva). Las ventas anuladas se muestran atenuadas y sin botón. Misma operación que en «Ventas por cliente» (`anularVenta`).
+- **Gastos en reportes**: los reportes **diario** y **mensual** muestran el **desglose de gastos por tipo** (`producto` / `materia_prima`) del periodo, con total y número de gastos (gastos no anulados). El diario lo calcula para el día mostrado y el mensual para el mes seleccionado (`gastosParaReporte` + `resumenGastos`). No hay cálculo de «neto» (ventas − gastos) todavía.
 
 ## Esquema (ampliación por reglas no habituales)
 - `areas_venta` (id, nombre, activo, created_at, updated_at, deleted_at)
