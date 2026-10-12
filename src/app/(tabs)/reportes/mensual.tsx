@@ -3,8 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAsyncData } from '@/hooks/data';
-import { gastosParaReporte, ventasParaReporte } from '@/repositories/reportes';
-import { rangoMesUtc, resumenGastos, resumenMensual, type ResumenGastos, type ResumenMensual } from '@/services/reportes';
+import { gastosParaReporte, pagosParaReporte, ventasParaReporte } from '@/repositories/reportes';
+import { rangoMesUtc, resumenGastos, resumenMensual, resumenPagos, type ResumenGastos, type ResumenMensual, type ResumenPagos } from '@/services/reportes';
 
 const MESES = [
   'enero',
@@ -36,13 +36,18 @@ export default function ReporteMensualScreen() {
   const [periodo, setPeriodo] = useState({ anio: ahora.getFullYear(), mes: ahora.getMonth() + 1 });
   const esMesActual = periodo.anio === ahora.getFullYear() && periodo.mes === ahora.getMonth() + 1;
 
-  const loader = useCallback(async (): Promise<ResumenMensual & { gastos: ResumenGastos }> => {
+  const loader = useCallback(async (): Promise<ResumenMensual & { gastos: ResumenGastos; cobros: ResumenPagos }> => {
     const { desde, hasta } = rangoMesUtc(periodo.anio, periodo.mes);
-    const [ventas, gastos] = await Promise.all([
+    const [ventas, gastos, pagos] = await Promise.all([
       ventasParaReporte(desde, hasta),
       gastosParaReporte(desde, hasta),
+      pagosParaReporte(desde, hasta),
     ]);
-    return { ...resumenMensual(ventas, periodo.anio, periodo.mes), gastos: resumenGastos(gastos) };
+    return {
+      ...resumenMensual(ventas, periodo.anio, periodo.mes),
+      gastos: resumenGastos(gastos),
+      cobros: resumenPagos(pagos),
+    };
   }, [periodo.anio, periodo.mes]);
 
   const { data, loading, error, reload } = useAsyncData(loader);
@@ -86,6 +91,17 @@ export default function ReporteMensualScreen() {
           <Text style={styles.desgloseTexto}>Contado: {(data?.totalContado ?? 0).toFixed(2)}</Text>
           <Text style={styles.desgloseTexto}>Crédito: {(data?.totalCredito ?? 0).toFixed(2)}</Text>
           <Text style={styles.desgloseTexto}>{data?.cantidadVentas ?? 0} ventas</Text>
+        </View>
+
+        <View style={styles.gastosBloque}>
+          <View style={styles.gastosFila}>
+            <Text style={styles.totalLabel}>Cobros del mes</Text>
+            <Text style={styles.cobrosMonto}>{(data?.cobros.total ?? 0).toFixed(2)}</Text>
+          </View>
+          <View style={styles.desglose}>
+            <Text style={styles.desgloseTexto}>Pagos recibidos de crédito</Text>
+            <Text style={styles.desgloseTexto}>{data?.cobros.cantidad ?? 0} pago(s)</Text>
+          </View>
         </View>
 
         <View style={styles.gastosBloque}>
@@ -210,6 +226,7 @@ const styles = StyleSheet.create({
   gastosBloque: { marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#e5e7eb' },
   gastosFila: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   gastosMonto: { fontSize: 20, fontWeight: '800', color: '#b45309' },
+  cobrosMonto: { fontSize: 20, fontWeight: '800', color: '#047857' },
   matrizMarco: { flex: 1, borderWidth: StyleSheet.hairlineWidth, borderColor: '#e5e7eb', borderRadius: 8, overflow: 'hidden' },
   matrizFila: { flexDirection: 'row' },
   filaDias: { flexDirection: 'row' },

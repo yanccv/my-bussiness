@@ -124,3 +124,13 @@
   - Acceptance: los reportes diario (día mostrado) y mensual (mes seleccionado) muestran el total de gastos no anulados y su desglose por tipo (producto / materia prima) y cantidad; se calcula con datos del periodo vía `gastosParaReporte` + `resumenGastos`
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (134 tests) + APK en dispositivo (desglose visible en diario y mensual; recarga al enfocar tras registrar/anular gasto)
   - Files: src/services/reportes.ts (+test), src/repositories/reportes.ts (gastosParaReporte), src/app/(tabs)/reportes/diario.tsx (+useFocusEffect), src/app/(tabs)/reportes/mensual.tsx (+useFocusEffect), SPEC-core.md, SPEC-gastos.md
+
+- [x] T026: Fix picker de compra de gasto (refresco + ocultar fabricados)
+  - Acceptance: al registrar un gasto, el selector de producto muestra los datos actualizados (recarga al enfocar la pestaña Gastos) y excluye los productos marcados como `fabricado` (se producen, no se compran)
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + APK en dispositivo (editar precio en Maestros se refleja sin reiniciar; no aparecen fabricados)
+  - Files: src/app/(tabs)/gastos.tsx (useFocusEffect), src/components/GastoFormModal.tsx (filtro fabricado)
+
+- [x] T027: Cobros (pagos/abonos) en reportes diario y mensual
+  - Acceptance: los reportes diario (día mostrado) y mensual (mes seleccionado) muestran los cobros del periodo (pagos recibidos de crédito, incluido el abono inicial) con total y cantidad; excluye pagos de ventas anuladas; se calcula vía `pagosParaReporte` + `resumenPagos`
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (137 tests) + APK en dispositivo
+  - Files: src/services/reportes.ts (+test), src/repositories/reportes.ts (pagosParaReporte), src/app/(tabs)/reportes/diario.tsx, src/app/(tabs)/reportes/mensual.tsx, SPEC-core.md

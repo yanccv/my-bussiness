@@ -3,9 +3,9 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native
 import { useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAsyncData } from '@/hooks/data';
-import { gastosParaReporte, ventasParaReporte } from '@/repositories/reportes';
+import { gastosParaReporte, pagosParaReporte, ventasParaReporte } from '@/repositories/reportes';
 import { anularVenta, listVentasDelRango, type VentaConDetalle } from '@/repositories/ventas';
-import { rangoDiaUtc, resumenDiario, resumenGastos, type ResumenDiario, type ResumenGastos } from '@/services/reportes';
+import { rangoDiaUtc, resumenDiario, resumenGastos, resumenPagos, type ResumenDiario, type ResumenGastos, type ResumenPagos } from '@/services/reportes';
 import { fechaIsoLocal, hoyIso } from '@/services/promociones';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -33,6 +33,7 @@ const ETIQUETA_ESTADO: Record<string, string> = {
 interface DatosDia {
   resumen: ResumenDiario;
   gastos: ResumenGastos;
+  cobros: ResumenPagos;
   ventas: VentaConDetalle[];
 }
 
@@ -59,12 +60,18 @@ export default function ReporteDiarioScreen() {
 
   const loader = useCallback(async (): Promise<DatosDia> => {
     const { desde, hasta } = rangoDiaUtc(fecha);
-    const [paraReporte, gastos, ventas] = await Promise.all([
+    const [paraReporte, gastos, pagos, ventas] = await Promise.all([
       ventasParaReporte(desde, hasta),
       gastosParaReporte(desde, hasta),
+      pagosParaReporte(desde, hasta),
       listVentasDelRango(desde, hasta),
     ]);
-    return { resumen: resumenDiario(paraReporte, fecha), gastos: resumenGastos(gastos), ventas };
+    return {
+      resumen: resumenDiario(paraReporte, fecha),
+      gastos: resumenGastos(gastos),
+      cobros: resumenPagos(pagos),
+      ventas,
+    };
   }, [fecha]);
 
   const { data, loading, error, reload } = useAsyncData(loader);
@@ -77,6 +84,7 @@ export default function ReporteDiarioScreen() {
 
   const resumen = data?.resumen;
   const gastos = data?.gastos;
+  const cobros = data?.cobros;
   const ventas = data?.ventas ?? [];
 
   const confirmarAnular = (venta: VentaConDetalle) => {
@@ -141,6 +149,17 @@ export default function ReporteDiarioScreen() {
                   Crédito: {(resumen?.totalCredito ?? 0).toFixed(2)}
                 </Text>
                 <Text style={styles.desgloseTexto}>{resumen?.cantidadVentas ?? 0} ventas</Text>
+              </View>
+
+              <View style={styles.gastosBloque}>
+                <View style={styles.gastosFila}>
+                  <Text style={styles.totalLabel}>Cobros del día</Text>
+                  <Text style={styles.cobrosMonto}>{(cobros?.total ?? 0).toFixed(2)}</Text>
+                </View>
+                <View style={styles.desglose}>
+                  <Text style={styles.desgloseTexto}>Pagos recibidos de crédito</Text>
+                  <Text style={styles.desgloseTexto}>{cobros?.cantidad ?? 0} pago(s)</Text>
+                </View>
               </View>
 
               <View style={styles.gastosBloque}>
@@ -254,6 +273,7 @@ const styles = StyleSheet.create({
   gastosBloque: { marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#e5e7eb' },
   gastosFila: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   gastosMonto: { fontSize: 20, fontWeight: '800', color: '#b45309' },
+  cobrosMonto: { fontSize: 20, fontWeight: '800', color: '#047857' },
   fila: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e7eb' },
   nombre: { flex: 1, fontSize: 15, fontWeight: '600' },
   filaDerecha: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },

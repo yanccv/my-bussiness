@@ -7,8 +7,10 @@ import {
   resumenDiario,
   resumenGastos,
   resumenMensual,
+  resumenPagos,
   type GastoParaReporte,
   type LineaReporte,
+  type PagoParaReporte,
   type VentaParaReporte,
 } from '@/services/reportes';
 import type { TipoVenta } from '@/services/ventas';
@@ -108,6 +110,24 @@ describe('resumenGastos', () => {
   it('redondea a 2 decimales', () => {
     const r = resumenGastos([gasto('producto', 0.1), gasto('materia_prima', 0.2)]);
     expect(r.total).toBe(0.3);
+  });
+});
+
+describe('resumenPagos', () => {
+  function pago(monto: number): PagoParaReporte {
+    return { monto, fecha_pago: new Date(2026, 2, 5, 10, 0, 0).toISOString() };
+  }
+
+  it('suma el total y cuenta los pagos', () => {
+    expect(resumenPagos([pago(100), pago(250.5)])).toEqual({ total: 350.5, cantidad: 2 });
+  });
+
+  it('devuelve ceros sin pagos', () => {
+    expect(resumenPagos([])).toEqual({ total: 0, cantidad: 0 });
+  });
+
+  it('redondea a 2 decimales', () => {
+    expect(resumenPagos([pago(0.1), pago(0.2)]).total).toBe(0.3);
   });
 });
 

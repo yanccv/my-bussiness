@@ -77,6 +77,16 @@ export interface ResumenGastos {
   cantidad: number;
 }
 
+export interface PagoParaReporte {
+  monto: number;
+  fecha_pago: string;
+}
+
+export interface ResumenPagos {
+  total: number;
+  cantidad: number;
+}
+
 export interface RangoUtc {
   desde: string;
   hasta: string;
@@ -149,6 +159,13 @@ export function resumenGastos(gastos: GastoParaReporte[]): ResumenGastos {
   }
 
   return { total, totalProducto, totalMateriaPrima, cantidad: gastos.length };
+}
+
+/** Cobros (abonos/pagos recibidos) del periodo: total y cantidad de pagos. */
+export function resumenPagos(pagos: PagoParaReporte[]): ResumenPagos {
+  let total = 0;
+  for (const pago of pagos) total = redondear(total + pago.monto);
+  return { total, cantidad: pagos.length };
 }
 
 export function resumenMensual(ventas: VentaParaReporte[], anio: number, mes: number): ResumenMensual {

@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { getDb } from '@/db/client';
-import { gastos, productos, venta_lineas, ventas } from '@/db/schema';
-import type { GastoParaReporte, LineaReporte, VentaParaReporte } from '@/services/reportes';
+import { gastos, pagos, productos, venta_lineas, ventas } from '@/db/schema';
+import type { GastoParaReporte, LineaReporte, PagoParaReporte, VentaParaReporte } from '@/services/reportes';
 import type { TipoGasto } from '@/services/gastos';
 import type { TipoVenta } from '@/services/ventas';
 
@@ -91,4 +91,27 @@ export async function gastosParaReporte(desdeIso: string, hastaIso: string): Pro
     monto: f.monto,
     fecha_gasto: f.fecha_gasto,
   }));
+}
+
+/**
+ * Cobros (pagos/abonos no anulados) dentro de [desdeIso, hastaIso). Excluye
+ * pagos de ventas anuladas. Solo lectura.
+ */
+export async function pagosParaReporte(desdeIso: string, hastaIso: string): Promise<PagoParaReporte[]> {
+  const db = getDb();
+  const filas = await db
+    .select({ monto: pagos.monto, fecha_pago: pagos.fecha_pago })
+    .from(pagos)
+    .innerJoin(ventas, eq(ventas.id, pagos.venta_id))
+    .where(
+      and(
+        gte(pagos.fecha_pago, desdeIso),
+        lt(pagos.fecha_pago, hastaIso),
+        isNull(pagos.deleted_at),
+        ne(ventas.estado, 'anulada'),
+      ),
+    )
+    .orderBy(pagos.fecha_pago);
+
+  return filas.map((f) => ({ monto: f.monto, fecha_pago: f.fecha_pago }));
 }
