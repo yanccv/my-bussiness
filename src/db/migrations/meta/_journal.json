@@ -50,6 +50,13 @@
       "when": 1791818437404,
       "tag": "0006_stiff_ultron",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1791827360482,
+      "tag": "0007_easy_namorita",
+      "breakpoints": true
     }
   ]
 }

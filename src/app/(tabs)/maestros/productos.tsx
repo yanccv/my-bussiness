@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { Alert, FlatList, Image, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Stack, useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { BotonAgregar } from '@/components/BotonAgregar';
 import { FormModal, type FieldConfig } from '@/components/FormModal';
@@ -24,6 +24,14 @@ export default function ProductosScreen() {
   const loader = useCallback(() => listProductos(), []);
   const { data, loading, error, reload } = useAsyncList<Producto>(loader);
 
+  // El tab navigator mantiene esta pantalla montada: refresca el stock cuando cambia
+  // por reposiciones o ventas hechas desde otras pestanas.
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Producto | null>(null);
   const [values, setValues] = useState<Record<string, string>>(EMPTY);
@@ -31,6 +39,7 @@ export default function ProductosScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [imagenUri, setImagenUri] = useState<string | null>(null);
   const [imagenBusy, setImagenBusy] = useState(false);
+  const [fabricado, setFabricado] = useState(false);
 
   const subtotal = useMemo(() => data.reduce((acc, p) => acc + p.precio * p.stock, 0), [data]);
 
@@ -38,6 +47,7 @@ export default function ProductosScreen() {
     setEditing(null);
     setValues(EMPTY);
     setImagenUri(null);
+    setFabricado(false);
     setFormError(null);
     setModalOpen(true);
   }
@@ -52,6 +62,7 @@ export default function ProductosScreen() {
       stock: String(producto.stock),
     });
     setImagenUri(producto.imagen_uri ?? null);
+    setFabricado(producto.fabricado ?? false);
     setFormError(null);
     setModalOpen(true);
   }
@@ -131,6 +142,7 @@ export default function ProductosScreen() {
         precio,
         stock,
         imagen_uri: imagenUri,
+        fabricado,
       };
       if (editing) {
         await updateProducto(editing.id, payload);
@@ -213,6 +225,15 @@ export default function ProductosScreen() {
         onSubmit={onSubmit}
         onClose={() => setModalOpen(false)}
       >
+        <View style={styles.fabricadoFila}>
+          <View style={styles.fabricadoTexto}>
+            <Text style={styles.label}>Fabricado</Text>
+            <Text style={styles.fabricadoAyuda}>
+              Se produce en casa y no se compra; se repone desde Ajustes.
+            </Text>
+          </View>
+          <Switch value={fabricado} onValueChange={setFabricado} />
+        </View>
         <View style={styles.imagenSeccion}>
           <Text style={styles.label}>Imagen de referencia</Text>
           {imagenUri ? (
@@ -274,6 +295,18 @@ const styles = StyleSheet.create({
   footerText: { fontSize: 13, fontWeight: '600', color: '#374151' },
   hint: { fontSize: 12, color: '#9ca3af' },
   imagenSeccion: { gap: 6, marginTop: 4 },
+  fabricadoFila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 10,
+    padding: 12,
+  },
+  fabricadoTexto: { flex: 1, gap: 2 },
+  fabricadoAyuda: { fontSize: 12, color: '#6b7280' },
   label: { fontSize: 13, fontWeight: '600', color: '#374151' },
   imagenPrevia: { width: 96, height: 96, borderRadius: 8, backgroundColor: '#f3f4f6', alignSelf: 'flex-start' },
   imagenPlaceholder: {

@@ -9,6 +9,7 @@ const ICONOS: Record<string, ComponentProps<typeof MaterialCommunityIcons>['name
   gastos: 'cash-minus',
   morosos: 'account-alert',
   reportes: 'chart-bar',
+  ajustes: 'cog',
 };
 
 export default function TabsLayout() {
@@ -26,6 +27,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="gastos" options={{ title: 'Gastos' }} />
       <Tabs.Screen name="morosos" options={{ title: 'Morosos' }} />
       <Tabs.Screen name="reportes" options={{ title: 'Reportes', headerShown: false }} />
+      <Tabs.Screen name="ajustes" options={{ title: 'Ajustes', headerShown: false }} />
     </Tabs>
   );
 }

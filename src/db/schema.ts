@@ -27,6 +27,7 @@ export const productos = sqliteTable('productos', {
   imagen_uri: text('imagen_uri'),
   icono: text('icono'),
   activo: integer('activo', { mode: 'boolean' }).notNull().default(true),
+  fabricado: integer('fabricado', { mode: 'boolean' }).notNull().default(false),
   created_at: text('created_at').notNull().default(nowUtc()),
   updated_at: text('updated_at').notNull().default(nowUtc()),
   deleted_at: text('deleted_at'),
@@ -146,6 +147,27 @@ export const gasto_lineas = sqliteTable('gasto_lineas', {
   version: integer('version').notNull().default(1),
 });
 
+export const reposiciones = sqliteTable('reposiciones', {
+  id: text('id').primaryKey(),
+  notas: text('notas'),
+  fecha: text('fecha').notNull().default(nowUtc()),
+  created_at: text('created_at').notNull().default(nowUtc()),
+  updated_at: text('updated_at').notNull().default(nowUtc()),
+  deleted_at: text('deleted_at'),
+  version: integer('version').notNull().default(1),
+});
+
+export const reposicion_lineas = sqliteTable('reposicion_lineas', {
+  id: text('id').primaryKey(),
+  reposicion_id: text('reposicion_id').notNull().references(() => reposiciones.id),
+  producto_id: text('producto_id').notNull().references(() => productos.id),
+  cantidad: real('cantidad').notNull().default(0),
+  created_at: text('created_at').notNull().default(nowUtc()),
+  updated_at: text('updated_at').notNull().default(nowUtc()),
+  deleted_at: text('deleted_at'),
+  version: integer('version').notNull().default(1),
+});
+
 export const promociones = sqliteTable('promociones', {
   id: text('id').primaryKey(),
   nombre: text('nombre').notNull(),
@@ -234,3 +256,7 @@ export type Gasto = typeof gastos.$inferSelect;
 export type NewGasto = typeof gastos.$inferInsert;
 export type GastoLinea = typeof gasto_lineas.$inferSelect;
 export type NewGastoLinea = typeof gasto_lineas.$inferInsert;
+export type Reposicion = typeof reposiciones.$inferSelect;
+export type NewReposicion = typeof reposiciones.$inferInsert;
+export type ReposicionLinea = typeof reposicion_lineas.$inferSelect;
+export type NewReposicionLinea = typeof reposicion_lineas.$inferInsert;

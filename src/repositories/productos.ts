@@ -12,6 +12,7 @@ export interface ProductoInput {
   precio: number;
   stock: number;
   imagen_uri?: string | null;
+  fabricado?: boolean;
 }
 
 export async function listProductos(): Promise<Producto[]> {
@@ -44,6 +45,7 @@ export async function createProducto(input: ProductoInput): Promise<string> {
     imagen_uri: input.imagen_uri ?? null,
     icono: null,
     activo: true,
+    fabricado: input.fabricado ?? false,
     created_at: now,
     updated_at: now,
     deleted_at: null,
@@ -67,6 +69,7 @@ export async function updateProducto(id: string, input: ProductoInput): Promise<
       precio: input.precio,
       stock: input.stock,
       imagen_uri: input.imagen_uri ?? null,
+      fabricado: input.fabricado ?? false,
       updated_at: now,
       version: sql`${productos.version} + 1`,
     })

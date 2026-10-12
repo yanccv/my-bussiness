@@ -1,4 +1,4 @@
-export type EntityType = 'cliente' | 'producto' | 'area_venta' | 'cliente_area_venta' | 'venta' | 'venta_linea' | 'pago' | 'gasto';
+export type EntityType = 'cliente' | 'producto' | 'area_venta' | 'cliente_area_venta' | 'venta' | 'venta_linea' | 'pago' | 'gasto' | 'reposicion';
 export type Action = 'create' | 'update' | 'delete';
 export type ConflictResolution = 'local' | 'remote' | 'merge';
 
