@@ -113,6 +113,39 @@ export const cliente_slot_productos = sqliteTable('cliente_slot_productos', {
   uq: uniqueIndex('cliente_slot_productos_uq').on(t.cliente_id, t.slot),
 }));
 
+export const gastos = sqliteTable('gastos', {
+  id: text('id').primaryKey(),
+  tipo: text('tipo').notNull(), // producto | materia_prima
+  producto_id: text('producto_id').references(() => productos.id),
+  modo: text('modo'), // unidad | bulto (solo tipo producto)
+  cantidad_unidades: real('cantidad_unidades'),
+  cantidad_bultos: real('cantidad_bultos'),
+  unidades_por_bulto: real('unidades_por_bulto'),
+  costo_unitario: real('costo_unitario'),
+  unidades: real('unidades').notNull().default(0), // solo producto: lo que suma/resta a stock
+  monto: real('monto').notNull().default(0),
+  concepto: text('concepto'), // materia prima (título opcional / legado de fila única)
+  notas: text('notas'),
+  fecha_gasto: text('fecha_gasto').notNull().default(nowUtc()),
+  created_at: text('created_at').notNull().default(nowUtc()),
+  updated_at: text('updated_at').notNull().default(nowUtc()),
+  deleted_at: text('deleted_at'),
+  version: integer('version').notNull().default(1),
+});
+
+export const gasto_lineas = sqliteTable('gasto_lineas', {
+  id: text('id').primaryKey(),
+  gasto_id: text('gasto_id').notNull().references(() => gastos.id),
+  nombre: text('nombre').notNull(), // materia prima: descripción libre
+  cantidad: real('cantidad').notNull().default(0),
+  precio_unitario: real('precio_unitario').notNull().default(0),
+  subtotal: real('subtotal').notNull().default(0),
+  created_at: text('created_at').notNull().default(nowUtc()),
+  updated_at: text('updated_at').notNull().default(nowUtc()),
+  deleted_at: text('deleted_at'),
+  version: integer('version').notNull().default(1),
+});
+
 export const promociones = sqliteTable('promociones', {
   id: text('id').primaryKey(),
   nombre: text('nombre').notNull(),
@@ -197,3 +230,7 @@ export type PromocionItem = typeof promocion_items.$inferSelect;
 export type NewPromocionItem = typeof promocion_items.$inferInsert;
 export type ClienteSlotProducto = typeof cliente_slot_productos.$inferSelect;
 export type NewClienteSlotProducto = typeof cliente_slot_productos.$inferInsert;
+export type Gasto = typeof gastos.$inferSelect;
+export type NewGasto = typeof gastos.$inferInsert;
+export type GastoLinea = typeof gasto_lineas.$inferSelect;
+export type NewGastoLinea = typeof gasto_lineas.$inferInsert;

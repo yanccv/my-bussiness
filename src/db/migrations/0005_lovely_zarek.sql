@@ -1,0 +1,20 @@
+CREATE TABLE `gastos` (
+	`id` text PRIMARY KEY NOT NULL,
+	`tipo` text NOT NULL,
+	`producto_id` text,
+	`modo` text,
+	`cantidad_unidades` real,
+	`cantidad_bultos` real,
+	`unidades_por_bulto` real,
+	`costo_unitario` real,
+	`unidades` real DEFAULT 0 NOT NULL,
+	`monto` real DEFAULT 0 NOT NULL,
+	`concepto` text,
+	`notas` text,
+	`fecha_gasto` text DEFAULT (datetime('now')) NOT NULL,
+	`created_at` text DEFAULT (datetime('now')) NOT NULL,
+	`updated_at` text DEFAULT (datetime('now')) NOT NULL,
+	`deleted_at` text,
+	`version` integer DEFAULT 1 NOT NULL,
+	FOREIGN KEY (`producto_id`) REFERENCES `productos`(`id`) ON UPDATE no action ON DELETE no action
+);

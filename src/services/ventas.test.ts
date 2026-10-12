@@ -9,6 +9,9 @@ import {
   itemsDesdeCarrito,
   promocionesAplicables,
   unidadesCarrito,
+  stockTrasVender,
+  saldoInicial,
+  estadoInicial,
   type Carrito,
   type CarritoItem,
   type LineaResumen,
@@ -71,12 +74,60 @@ describe('unidadesCarrito', () => {  it('suma solo cantidades positivas', () => 
   });
 });
 
+describe('stockTrasVender', () => {
+  it('resta la cantidad vendida de cada producto', () => {
+    const resultado = stockTrasVender(
+      { p1: 10, p2: 5 },
+      [
+        { productoId: 'p1', cantidad: 2 },
+        { productoId: 'p2', cantidad: 5 },
+      ],
+    );
+    expect(resultado).toEqual({ p1: 8, p2: 0 });
+  });
+
+  it('permite quedar negativo y no muta el stock original', () => {
+    const stock = { p1: 1 };
+    const resultado = stockTrasVender(stock, [{ productoId: 'p1', cantidad: 3 }]);
+    expect(resultado.p1).toBe(-2);
+    expect(stock.p1).toBe(1);
+  });
+
+  it('trata como 0 el producto sin stock cargado', () => {
+    expect(stockTrasVender({}, [{ productoId: 'pX', cantidad: 4 }]).pX).toBe(-4);
+  });
+});
+
 describe('itemsDesdeCarrito', () => {
   it('descarta cantidades no positivas y productos inexistentes', () => {
     const catalogo = new Map(Object.entries(PRECIOS));
     expect(itemsDesdeCarrito({ p1: 2, p2: 0, pX: 5 }, catalogo)).toEqual([
       { productoId: 'p1', productoNombre: 'Arroz', precioUnitario: 40, cantidad: 2 },
     ]);
+  });
+});
+
+describe('saldoInicial y estadoInicial', () => {
+  it('sin abono, crédito queda abierta con el total pendiente', () => {
+    expect(saldoInicial('credito', 100, 0)).toBe(100);
+    expect(estadoInicial('credito', 100, 0)).toBe('abierta');
+  });
+
+  it('el abono descuenta del saldo pendiente', () => {
+    expect(saldoInicial('credito', 100, 30)).toBe(70);
+    expect(estadoInicial('credito', 100, 30)).toBe('abierta');
+  });
+
+  it('si el abono cubre el total, la venta a crédito queda cerrada', () => {
+    expect(saldoInicial('credito', 100, 100)).toBe(0);
+    expect(estadoInicial('credito', 100, 100)).toBe('cerrada');
+    expect(saldoInicial('credito', 100, 120)).toBe(0);
+    expect(estadoInicial('credito', 100, 120)).toBe('cerrada');
+  });
+
+  it('contado siempre queda cerrada sin saldo', () => {
+    expect(saldoInicial('contado', 100, 30)).toBe(0);
+    expect(estadoInicial('contado', 100, 30)).toBe('cerrada');
   });
 });
 

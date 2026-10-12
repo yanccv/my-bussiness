@@ -3,7 +3,12 @@ import { getDb } from '@/db/client';
 import { cliente_area_venta, clientes, pagos, productos, venta_lineas, ventas } from '@/db/schema';
 import type { Venta, VentaLinea } from '@/db/schema';
 import { redondear } from '@/services/promociones';
-import { estadoVenta, saldoVenta, type LineaResumen, type TipoVenta } from '@/services/ventas';
+import {
+  estadoInicial,
+  saldoInicial,
+  type LineaResumen,
+  type TipoVenta,
+} from '@/services/ventas';
 import { newId, nowIsoUtc } from './base';
 import { enqueueOutbox, enqueueOutboxSync } from './outbox';
 
@@ -11,6 +16,8 @@ export interface CrearVentaInput {
   clienteId: string;
   tipo: TipoVenta;
   lineas: LineaResumen[];
+  /** Abono inicial (solo crédito). 0..total. */
+  abono?: number;
   notas?: string | null;
 }
 
@@ -43,6 +50,17 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
   const total = redondear(input.lineas.reduce((acc, l) => acc + l.subtotal, 0));
   const areaId = await areaPorDefecto(input.clienteId);
 
+  const abono = redondear(Math.max(0, input.abono ?? 0));
+  if (input.tipo !== 'credito' && abono > 0) {
+    throw new Error('El abono inicial solo aplica a ventas a crédito');
+  }
+  if (abono > total + 0.005) {
+    throw new Error('El abono no puede superar el total de la venta');
+  }
+  const saldo = saldoInicial(input.tipo, total, abono);
+  const estado = estadoInicial(input.tipo, total, abono);
+  const pagoId = abono > 0 ? newId() : null;
+
   db.transaction((tx) => {
     tx.insert(ventas)
       .values({
@@ -51,9 +69,9 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
         area_venta_id: areaId,
         numero: null,
         tipo: input.tipo,
-        estado: estadoVenta(input.tipo),
+        estado,
         total,
-        saldo: saldoVenta(input.tipo, total),
+        saldo,
         fecha_venta: now,
         notas: input.notas ?? null,
         created_at: now,
@@ -78,6 +96,39 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
           version: 1,
         })
         .run();
+
+      tx.update(productos)
+        .set({ stock: sql`${productos.stock} - ${linea.cantidad}`, updated_at: now })
+        .where(eq(productos.id, linea.productoId))
+        .run();
+    }
+
+    if (pagoId) {
+      tx.insert(pagos)
+        .values({
+          id: pagoId,
+          venta_id: id,
+          cliente_id: input.clienteId,
+          monto: abono,
+          fecha_pago: now,
+          metodo: null,
+          notas: 'Abono inicial',
+          created_at: now,
+          updated_at: now,
+          deleted_at: null,
+          version: 1,
+        })
+        .run();
+
+      enqueueOutboxSync(
+        {
+          entity_type: 'pagos',
+          entity_id: pagoId,
+          action: 'create',
+          payload: { id: pagoId, venta_id: id, cliente_id: input.clienteId, monto: abono },
+        },
+        tx,
+      );
     }
 
     enqueueOutboxSync(
@@ -91,7 +142,8 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
           area_venta_id: areaId,
           tipo: input.tipo,
           total,
-          saldo: saldoVenta(input.tipo, total),
+          saldo,
+          abono_inicial: abono,
           lineas: input.lineas.map((l) => ({
             producto_id: l.productoId,
             cantidad: l.cantidad,

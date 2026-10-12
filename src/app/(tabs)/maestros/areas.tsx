@@ -106,7 +106,7 @@ export default function AreasScreen() {
         ListFooterComponent={
           data.length > 0 ? (
             <View style={styles.footer}>
-              <Text style={styles.hint}>Asigna clientes a un área desde la pestaña Clientes.</Text>
+              <Text style={styles.hint}>Asigna clientes a un área desde Maestros › Clientes.</Text>
             </View>
           ) : null
         }

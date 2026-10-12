@@ -205,6 +205,27 @@ export function saldoVenta(tipo: TipoVenta, total: number): number {
   return tipo === 'credito' ? total : 0;
 }
 
+/** Tolerancia para absorber redondeos de punto flotante al cobrar. */
+export const TOLERANCIA_PAGO = 0.005;
+
+/**
+ * Saldo inicial de una venta recién creada. A crédito descuenta el abono inicial
+ * (nunca negativo); a contado el saldo es 0.
+ */
+export function saldoInicial(tipo: TipoVenta, total: number, abono = 0): number {
+  if (tipo !== 'credito') return 0;
+  return Math.max(0, redondear(total - abono));
+}
+
+/**
+ * Estado inicial: contado cierra; crédito queda abierta salvo que el abono cubra
+ * el total (entonces cerrada).
+ */
+export function estadoInicial(tipo: TipoVenta, total: number, abono = 0): EstadoVenta {
+  if (tipo === 'contado') return 'cerrada';
+  return saldoInicial(tipo, total, abono) <= TOLERANCIA_PAGO ? 'cerrada' : 'abierta';
+}
+
 export function itemsDesdeCarrito(
   carrito: Carrito,
   catalogo: Map<string, { nombre: string; precio: number }>,
@@ -241,4 +262,19 @@ export function carritoDeCliente(carrito: Carrito, clienteId: string): Carrito {
 
 export function unidadesCarrito(carrito: Carrito): number {
   return Object.values(carrito).reduce((acc, n) => acc + (n > 0 ? n : 0), 0);
+}
+
+/**
+ * Stock resultante tras vender las lineas indicadas (se resta la cantidad de cada
+ * una). Puede quedar negativo: el flujo avisa pero permite confirmar.
+ */
+export function stockTrasVender(
+  stockActual: Record<string, number>,
+  lineas: { productoId: string; cantidad: number }[],
+): Record<string, number> {
+  const resultado: Record<string, number> = { ...stockActual };
+  for (const linea of lineas) {
+    resultado[linea.productoId] = (resultado[linea.productoId] ?? 0) - linea.cantidad;
+  }
+  return resultado;
 }

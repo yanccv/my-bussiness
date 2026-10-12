@@ -5,10 +5,8 @@ import type { ComponentProps } from 'react';
 /** Iconos de la barra inferior. Los nombres son de MaterialCommunityIcons. */
 const ICONOS: Record<string, ComponentProps<typeof MaterialCommunityIcons>['name']> = {
   ventas: 'cash-register',
-  productos: 'package-variant-closed',
-  clientes: 'account-group',
-  areas: 'map-marker-multiple',
-  promociones: 'tag-multiple',
+  maestros: 'folder-cog',
+  gastos: 'cash-minus',
   morosos: 'account-alert',
   reportes: 'chart-bar',
 };
@@ -24,10 +22,8 @@ export default function TabsLayout() {
       })}
     >
       <Tabs.Screen name="ventas" options={{ title: 'Ventas' }} />
-      <Tabs.Screen name="productos" options={{ title: 'Productos' }} />
-      <Tabs.Screen name="clientes" options={{ title: 'Clientes' }} />
-      <Tabs.Screen name="areas" options={{ title: 'Áreas' }} />
-      <Tabs.Screen name="promociones" options={{ title: 'Promociones' }} />
+      <Tabs.Screen name="maestros" options={{ title: 'Maestros', headerShown: false }} />
+      <Tabs.Screen name="gastos" options={{ title: 'Gastos' }} />
       <Tabs.Screen name="morosos" options={{ title: 'Morosos' }} />
       <Tabs.Screen name="reportes" options={{ title: 'Reportes', headerShown: false }} />
     </Tabs>

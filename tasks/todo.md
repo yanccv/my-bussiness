@@ -82,3 +82,25 @@
   - Acceptance: encabezados colapsables por área; solo una abierta; se recuerda la última; áreas vacías ocultas; grupo «Sin área» al final; cliente multi-área en cada área
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
   - Files: src/services/agrupacion.ts(+test), src/repositories/areas.ts, src/repositories/temp.ts, src/app/(tabs)/ventas.tsx
+
+- [x] T018: Nueva pestaña Maestros (hub: Productos/Clientes/Áreas/Promociones)
+  - Acceptance: tab Maestros junto a Ventas; dentro, hub + Stack con las 4 pantallas movidas; barra inferior queda Ventas/Maestros/Morosos/Reportes
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
+  - Files: src/app/(tabs)/_layout.tsx, src/app/(tabs)/maestros/**
+
+## Gastos (SPEC-gastos.md)
+
+- [x] T019: Pestaña Gastos (compra de producto suma stock / materia prima) + descuento de stock al vender
+  - Acceptance: tab Gastos entre Maestros y Morosos; registrar compra de producto (modo unidad o bulto con unidades por bulto) que suma stock y crea el gasto; registrar materia prima (solo gasto); anular gasto revierte stock (idempotente); las ventas descuentan stock y avisan si queda negativo pero permiten guardar
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + npm run apk + adb install + uiautomator
+  - Files: SPEC-gastos.md, src/db/schema.ts, src/db/migrations/0005_*.sql, src/sync/types.ts, src/services/gastos.ts(+test), src/repositories/gastos.ts, src/repositories/ventas.ts, src/services/ventas.ts(+test), src/components/GastoFormModal.tsx, src/components/ConfirmarVentaModal.tsx, src/app/(tabs)/gastos.tsx, src/app/(tabs)/_layout.tsx
+
+- [x] T020: Materia prima con varias líneas (nombre + cantidad + precio)
+  - Acceptance: un gasto de materia prima puede tener 1..N productos; cada uno con nombre, cantidad y precio; el monto total = Σ cantidad × precio (automático); no toca stock; las líneas se guardan en `gasto_lineas` y se listan (soft-delete al anular)
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + npm run apk + adb install + uiautomator
+  - Files: src/db/schema.ts, src/db/migrations/0006_*.sql, src/services/gastos.ts(+test), src/repositories/gastos.ts, src/components/GastoFormModal.tsx, src/app/(tabs)/gastos.tsx, SPEC-gastos.md
+
+- [x] T021: Abono inicial en venta a crédito
+  - Acceptance: al confirmar venta a crédito se habilita campo opcional de abono; el saldo resultante = total − abono; abono ≤ total (si cubre el total, la venta queda cerrada); se guarda un pago "Abono inicial" en la misma transacción que la venta
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + npm run apk + adb install + uiautomator
+  - Files: src/services/ventas.ts(+test), src/repositories/ventas.ts, src/components/ConfirmarVentaModal.tsx, src/app/(tabs)/ventas.tsx, SPEC-core.md

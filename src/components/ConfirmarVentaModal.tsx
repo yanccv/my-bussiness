@@ -7,6 +7,7 @@ import {
   calcularVenta,
   promocionesAplicables,
   unidadesCarrito,
+  stockTrasVender,
   type CarritoItem,
   type PromocionDisponible,
   type ResumenVenta,
@@ -18,13 +19,15 @@ interface Props {
   cliente: Cliente | null;
   items: CarritoItem[];
   disponibles: Record<string, PromocionDisponible>;
-  onConfirmar: (tipo: TipoVenta, notas: string | null, resumen: ResumenVenta) => Promise<void>;
+  stock: Record<string, number>;
+  onConfirmar: (tipo: TipoVenta, notas: string | null, resumen: ResumenVenta, abono: number) => Promise<void>;
   onClose: () => void;
 }
 
-export function ConfirmarVentaModal({ visible, cliente, items, disponibles, onConfirmar, onClose }: Props) {
+export function ConfirmarVentaModal({ visible, cliente, items, disponibles, stock, onConfirmar, onClose }: Props) {
   const [tipo, setTipo] = useState<TipoVenta>('credito');
   const [notas, setNotas] = useState('');
+  const [abono, setAbono] = useState('');
   const [usarPromocion, setUsarPromocion] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +39,16 @@ export function ConfirmarVentaModal({ visible, cliente, items, disponibles, onCo
     [items, usarPromocion, disponibles],
   );
 
+  const avisos = useMemo(() => {
+    const resultante = stockTrasVender(stock, resumen.lineas);
+    return resumen.lineas
+      .filter((l) => (resultante[l.productoId] ?? 0) < 0)
+      .map((l) => ({ productoId: l.productoId, nombre: l.productoNombre, quedaria: resultante[l.productoId] }));
+  }, [stock, resumen.lineas]);
+
+  const abonoNum = tipo === 'credito' ? Math.max(0, Number(abono.replace(',', '.')) || 0) : 0;
+  const saldo = Math.max(0, Math.round((resumen.total - abonoNum) * 100) / 100);
+
   const unidades = unidadesCarrito(
     items.reduce<Record<string, number>>((acc, i) => ({ ...acc, [i.productoId]: i.cantidad }), {}),
   );
@@ -46,11 +59,16 @@ export function ConfirmarVentaModal({ visible, cliente, items, disponibles, onCo
       setError('Agrega al menos un producto');
       return;
     }
+    if (abonoNum > resumen.total + 0.005) {
+      setError('El abono no puede superar el total');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await onConfirmar(tipo, notas.trim() || null, resumen);
+      await onConfirmar(tipo, notas.trim() || null, resumen, abonoNum);
       setNotas('');
+      setAbono('');
       setUsarPromocion({});
       setTipo('credito');
     } catch (e) {
@@ -80,7 +98,10 @@ export function ConfirmarVentaModal({ visible, cliente, items, disponibles, onCo
                   <Pressable
                     key={t}
                     style={[styles.segment, tipo === t ? styles.segmentActivo : null]}
-                    onPress={() => setTipo(t)}
+                    onPress={() => {
+                      setTipo(t);
+                      if (t === 'contado') setAbono('');
+                    }}
                   >
                     <Text style={[styles.segmentText, tipo === t ? styles.segmentTextActivo : null]}>
                       {t === 'credito' ? 'Crédito' : 'Contado'}
@@ -93,6 +114,23 @@ export function ConfirmarVentaModal({ visible, cliente, items, disponibles, onCo
                   ? 'El total se suma al saldo pendiente del cliente.'
                   : 'La venta queda pagada en el momento y no genera saldo.'}
               </Text>
+
+              {tipo === 'credito' ? (
+                <View style={styles.campo}>
+                  <Text style={styles.label}>Abono inicial (opcional)</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={abono}
+                    onChangeText={setAbono}
+                    keyboardType="numeric"
+                    placeholder="0.00"
+                  />
+                  <Text style={styles.ayuda}>
+                    Si deja vacío, toda la venta queda a crédito. Quedará debiendo{' '}
+                    {formatearMonto(saldo)}.
+                  </Text>
+                </View>
+              ) : null}
 
               {aplicables.length > 0 ? (
                 <>
@@ -140,6 +178,18 @@ export function ConfirmarVentaModal({ visible, cliente, items, disponibles, onCo
                 </View>
               ))}
 
+              {avisos.length > 0 ? (
+                <View style={styles.aviso}>
+                  <Text style={styles.avisoTitulo}>Aviso de stock</Text>
+                  {avisos.map((a) => (
+                    <Text key={a.productoId} style={styles.avisoTexto}>
+                      {a.nombre}: quedaría en {a.quedaria}
+                    </Text>
+                  ))}
+                  <Text style={styles.ayuda}>Puedes guardar igual; revisa si falta registrar una compra.</Text>
+                </View>
+              ) : null}
+
               <View style={styles.campo}>
                 <Text style={styles.label}>Notas</Text>
                 <TextInput
@@ -154,8 +204,11 @@ export function ConfirmarVentaModal({ visible, cliente, items, disponibles, onCo
                 <Fila label="Precio de lista" valor={formatearMonto(resumen.totalNormal)} />
                 {resumen.ahorro > 0 ? <Fila label="Ahorro" valor={`-${formatearMonto(resumen.ahorro)}`} verde /> : null}
                 <Fila label="Total" valor={formatearMonto(resumen.total)} fuerte />
+                {tipo === 'credito' && abonoNum > 0 ? (
+                  <Fila label="Abono inicial" valor={`-${formatearMonto(abonoNum)}`} verde />
+                ) : null}
                 {tipo === 'credito' ? (
-                  <Text style={styles.saldo}>Quedará debiendo {formatearMonto(resumen.total)}</Text>
+                  <Text style={styles.saldo}>Quedará debiendo {formatearMonto(saldo)}</Text>
                 ) : null}
               </View>
 
@@ -230,6 +283,9 @@ const styles = StyleSheet.create({
   filaVerde: { color: '#15803d' },
   filaFuerte: { fontSize: 17, fontWeight: '800' },
   saldo: { fontSize: 12, color: '#b45309', fontWeight: '600' },
+  aviso: { backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', borderRadius: 10, padding: 12, gap: 4 },
+  avisoTitulo: { fontSize: 13, fontWeight: '700', color: '#92400e' },
+  avisoTexto: { fontSize: 12, color: '#92400e' },
   error: { color: '#b91c1c', fontSize: 13 },
   footer: { flexDirection: 'row', gap: 12, padding: 16, borderTopWidth: StyleSheet.hairlineWidth },
   boton: { flex: 1, paddingVertical: 12, borderRadius: 10, alignItems: 'center' },

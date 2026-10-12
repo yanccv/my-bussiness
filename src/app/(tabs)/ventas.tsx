@@ -125,6 +125,12 @@ export default function VentasScreen() {
     [data],
   );
 
+  const stockProductos = useMemo(() => {
+    const resultado: Record<string, number> = {};
+    for (const p of data?.productos ?? []) resultado[p.id] = p.stock;
+    return resultado;
+  }, [data]);
+
   const itemsPorCliente = useMemo(() => {
     const resultado: Record<string, CarritoItem[]> = {};
     for (const cliente of data?.clientes ?? []) {
@@ -180,9 +186,9 @@ export default function VentasScreen() {
     return unidadesPorCliente[clienteId] ?? 0;
   }
 
-  async function confirmar(tipo: TipoVenta, notas: string | null, resumen: ResumenVenta) {
+  async function confirmar(tipo: TipoVenta, notas: string | null, resumen: ResumenVenta, abono: number) {
     if (!clienteConfirmando) return;
-    await crearVenta({ clienteId: clienteConfirmando.id, tipo, lineas: resumen.lineas, notas });
+    await crearVenta({ clienteId: clienteConfirmando.id, tipo, lineas: resumen.lineas, abono, notas });
     setCarrito((prev) => {
       const siguiente = { ...prev };
       for (const linea of resumen.lineas) delete siguiente[claveLinea(clienteConfirmando.id, linea.productoId)];
@@ -200,10 +206,10 @@ export default function VentasScreen() {
       {state !== 'ready' ? <Text style={styles.message}>Preparando base de datos…</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {state === 'ready' && !loading && (data?.clientes.length ?? 0) === 0 ? (
-        <Text style={styles.message}>Primero registra clientes en la pestaña Clientes.</Text>
+        <Text style={styles.message}>Primero registra clientes en Maestros › Clientes.</Text>
       ) : null}
       {state === 'ready' && !loading && (data?.productos.length ?? 0) === 0 ? (
-        <Text style={styles.message}>Primero registra productos en la pestaña Productos.</Text>
+        <Text style={styles.message}>Primero registra productos en Maestros › Productos.</Text>
       ) : null}
 
       <FlatList
@@ -259,6 +265,7 @@ export default function VentasScreen() {
           cliente={clienteConfirmando}
           items={itemsPorCliente[clienteConfirmando.id] ?? []}
           disponibles={data?.promociones ?? {}}
+          stock={stockProductos}
           onConfirmar={confirmar}
           onClose={() => setClienteConfirmando(null)}
         />

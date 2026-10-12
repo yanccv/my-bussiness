@@ -56,4 +56,16 @@ export const migrations: Migration[] = [
       `ALTER TABLE \`productos\` ADD \`nombre_corto\` text;`,
     ],
   },
+  {
+    name: '0005_lovely_zarek',
+    statements: [
+      `CREATE TABLE \`gastos\` ( 	\`id\` text PRIMARY KEY NOT NULL, 	\`tipo\` text NOT NULL, 	\`producto_id\` text, 	\`modo\` text, 	\`cantidad_unidades\` real, 	\`cantidad_bultos\` real, 	\`unidades_por_bulto\` real, 	\`costo_unitario\` real, 	\`unidades\` real DEFAULT 0 NOT NULL, 	\`monto\` real DEFAULT 0 NOT NULL, 	\`concepto\` text, 	\`notas\` text, 	\`fecha_gasto\` text DEFAULT (datetime('now')) NOT NULL, 	\`created_at\` text DEFAULT (datetime('now')) NOT NULL, 	\`updated_at\` text DEFAULT (datetime('now')) NOT NULL, 	\`deleted_at\` text, 	\`version\` integer DEFAULT 1 NOT NULL, 	FOREIGN KEY (\`producto_id\`) REFERENCES \`productos\`(\`id\`) ON UPDATE no action ON DELETE no action );`,
+    ],
+  },
+  {
+    name: '0006_stiff_ultron',
+    statements: [
+      `CREATE TABLE \`gasto_lineas\` ( 	\`id\` text PRIMARY KEY NOT NULL, 	\`gasto_id\` text NOT NULL, 	\`nombre\` text NOT NULL, 	\`cantidad\` real DEFAULT 0 NOT NULL, 	\`precio_unitario\` real DEFAULT 0 NOT NULL, 	\`subtotal\` real DEFAULT 0 NOT NULL, 	\`created_at\` text DEFAULT (datetime('now')) NOT NULL, 	\`updated_at\` text DEFAULT (datetime('now')) NOT NULL, 	\`deleted_at\` text, 	\`version\` integer DEFAULT 1 NOT NULL, 	FOREIGN KEY (\`gasto_id\`) REFERENCES \`gastos\`(\`id\`) ON UPDATE no action ON DELETE no action );`,
+    ],
+  },
 ];

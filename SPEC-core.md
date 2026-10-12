@@ -29,7 +29,7 @@ bunx eas-cli@latest update
 ## Project Structure
 ```text
 src/
-  app/                # Expo Router (productos, clientes, ventas, morosos, reportes)
+  app/                # Expo Router (tabs: ventas, maestros, gastos, morosos, reportes)
   components/         # UI puro
   db/                 # schema, migrations, sqlite client
   repositories/       # datos + outbox
@@ -106,7 +106,7 @@ intercambiables (51 px = 24 dp, no 51 dp).
 - [ ] Ventas con líneas + totales correctos
 - [ ] Pagos + listado morosos (saldo pendiente)
 - [ ] Validar stock, totales, fechas
-- [ ] 5 pantallas Expo Router: productos/clientes/ventas/morosos/reportes
+- [x] Pantallas Expo Router: tabs **Ventas**, **Maestros** (hub con Productos/Clientes/Áreas/Promociones), **Gastos**, **Morosos**, **Reportes**
 - [ ] Outbox + operation_id + backoff+jitter
 - [ ] Sync bidireccional + resolución manual conflictos (UI)
 - [ ] Migraciones locales expand/contract sin pérdida
@@ -119,6 +119,15 @@ intercambiables (51 px = 24 dp, no 51 dp).
 - Sync destino: REST/JSON cuando exista backend
 - Resolución manual: diff minimal (local vs remoto + timestamps) por defecto
 - Fechas: UTC siempre
+
+## Navegación
+
+- La barra inferior tiene 5 pestañas: **Ventas**, **Maestros**, **Gastos**, **Morosos**, **Reportes**.
+- **Maestros** es un `Stack` con un hub (`index`) y las pantallas de datos maestros:
+  **Productos**, **Clientes**, **Áreas** y **Promociones** (antes eran pestañas propias).
+  El tab lleva `headerShown: false` y el `Stack` anidado aporta el header y el botón «+».
+- **Gastos** es una pestaña propia (lista + botón «+»), ver `SPEC-gastos.md`.
+- **Reportes** sigue el mismo patrón (hub + `Stack` anidado).
 
 ## Modales y barras del sistema
 
@@ -157,8 +166,9 @@ obvios y cuestan una compilación de ~25 min cada vez que se olvidan:
 - **UI por filas**: en pantalla Ventas, cada fila = **nombre del cliente** (fijo a la izquierda). A la derecha se muestran los **productos de acceso rápido** con **scroll horizontal** (hasta **10**). Cada producto aparece con su **icono/imagen**. Un cliente **nuevo** (sin slots configurados) aparece con las tarjetas **vacías**, se configuren con «editar productos».
 - **Incremento/Decremento**: toque corto sobre producto → **+1 unidad** para ese cliente en esa venta/área. Toque largo sobre producto → **-1 unidad** para ese cliente en esa venta/área.
 - **Crédito por defecto**: este flujo está pensado para **clientes con crédito**. El conteo por toques acumula cantidad vendida a ese cliente (líneas de venta) sin exigir pago inmediato en ese acto.
+- **Abono inicial (crédito)**: al confirmar una venta a crédito se habilita un campo **opcional** para abonar una cantidad. Si se deja vacío, toda la venta queda pendiente; si se abona, el saldo del cliente se reduce en ese monto. El abono no puede superar el total; si lo cubre completo, la venta queda `cerrada` (saldo 0). Se registra como `pago` con nota "Abono inicial" en la misma transacción que la venta.
 - **Multi-área**: un mismo cliente puede pertenecer a **más de una área de venta**. Debe existir **registro de áreas** y permitir **asignar/agregar clientes a dichas áreas**.
-- **Stock**: la regla de stock (descontar al vender o permitir sin stock) se definirá con mayor precisión al implementar T004/T007 (mantener flexible sin romper offline-first). No asumir descuento automático por ahora.
+- **Stock**: las ventas **descuentan stock** de cada producto vendido. Si queda por debajo de 0 se **avisa** (en el modal de confirmación) pero **se permite** guardar. Las compras de productos (pestaña **Gastos**, ver `SPEC-gastos.md`) **suman stock**, y anular un gasto de producto lo **revierte**. Ver `src/repositories/ventas.ts` y `src/repositories/gastos.ts`.
 - **Morosos**: ventas a crédito con **saldo pendiente** (total venta > total pagos) se consideran morosos. Criterio base: `saldo = total_venta - sum(pagos) > 0` (con fechas). Refinar umbrales si necesario durante implementación.
 
 ## Esquema (ampliación por reglas no habituales)
