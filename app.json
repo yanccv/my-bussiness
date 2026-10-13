@@ -19,7 +19,10 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.anonymous.mybusiness",
-      "permissions": ["INTERNET", "ACCESS_WIFI_STATE"]
+      "permissions": [
+        "INTERNET",
+        "ACCESS_WIFI_STATE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -35,7 +38,8 @@
           "cameraPermission": "Permite acceder a la cámara para tomar una foto de referencia del producto.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "with-rn-bluetooth-classic"
     ]
   }
 }
