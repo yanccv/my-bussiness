@@ -163,22 +163,22 @@
 
 ### Fase 2 — Motor de sync (sync-core)
 
-- [ ] T032: Cursores por par
+- [x] T032: Cursores por par
   - Acceptance: lectura/escritura en `sync_meta` de `peer:<deviceId>:last_seq` (mayor seq aplicado del par) y del `last_seq` propio; API tipada `cursorDe(peer)` / `setCursor(peer, seq)`
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
   - Files: src/sync/peers.ts (+test), src/db/schema.ts (si aplica)
 
-- [ ] T033: Op-log (servir operaciones + anti-eco)
+- [x] T033: Op-log (servir operaciones + anti-eco)
   - Acceptance: `opsDesde(seq, peerDeviceId)` devuelve las operaciones del outbox con `seq > cursor` en estado `pending|sending|sent`, excluyendo las cuyo `origin_device_id` sea el par (anti-eco); no borra ops del log
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
   - Files: src/sync/oplog.ts (+test)
 
-- [ ] T034: Payloads sin `stock` + derivación de stock al aplicar
+- [x] T034: Payloads sin `stock` + derivación de stock al aplicar
   - Acceptance: el payload de `producto` en el outbox excluye `stock`; al aplicar una `venta`/`gasto`/`reposicion` entrante, el stock local se recalcula con el mismo delta (idempotente por `applied_ops`)
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
   - Files: src/repositories/productos.ts, src/sync/applyStock.ts (+test), src/sync/types.ts
 
-- [ ] T035: Aplicar operación entrante (upsert + conflicto)
+- [x] T035: Aplicar operación entrante (upsert + conflicto)
   - Acceptance: aplicar una op entrante hace upsert por `entity_id` según `action`; si la entidad es crítica (venta/pago/gasto/reposicion) y hay solape de `updated_at` → se registra `Conflict` y no se pisa; el resto resuelve LWW por `updated_at` con desempate `origin_device_id`
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (node:sqlite, integración)
   - Files: src/sync/apply.ts (+test)
@@ -189,7 +189,7 @@
   - Files: src/sync/engine.ts (+test), src/sync/transport.ts (MemoryTransport)
 
 ### Checkpoint: sync-core
-- [ ] Tests verdes; dos bases convergen con `MemoryTransport`; reintento idempotente; conflicto crítico pendiente; stock correcto
+- [x] Tests verdes; dos bases convergen con `MemoryTransport`; reintento idempotente; conflicto crítico pendiente; stock correcto
 
 ### Fase 2 — Transporte LAN/hotspot
 
