@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.mybusiness"
+      "package": "com.anonymous.mybusiness",
+      "permissions": ["INTERNET", "ACCESS_WIFI_STATE"]
     },
     "web": {
       "favicon": "./assets/favicon.png"
