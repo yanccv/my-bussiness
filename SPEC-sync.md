@@ -254,7 +254,8 @@ in-process) para probar el motor sin hardware.
 ## Open Questions
 
 - Librería para **servidor TCP/HTTP embebido** en Expo/RN (para `transport-lan`):
-  verificar opciones compatibles con RN 0.86 / Expo 57 antes de elegir.
+  elegir `react-native-tcp-socket@6.4.3` (servidor TCP + cliente). Ver
+  `docs/T037-lan-server.md` para análisis y justificación.
 - Compatibilidad real de `react-native-bluetooth-classic` + `with-rn-bluetooth-classic`
   con Expo 57 / RN 0.86 (versión 1.73.x declara RN 0.73+/Android 34).
 - Qué entidades son **críticas** (conflicto manual) frente a las que resuelve

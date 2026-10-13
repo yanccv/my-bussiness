@@ -193,7 +193,7 @@
 
 ### Fase 2 — Transporte LAN/hotspot
 
-- [ ] T037: Elegir servidor TCP/HTTP embebido en RN
+- [x] T037: Elegir servidor TCP/HTTP embebido en RN
   - Acceptance: comparar opciones compatibles con Expo 57 / RN 0.86 (source-driven) y documentar la elegida + su plugin/permissions en SPEC-sync.md
   - Verify: decisión registrada en SPEC-sync.md (Open Questions → Decisiones)
   - Files: SPEC-sync.md
