@@ -183,7 +183,7 @@
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (node:sqlite, integración)
   - Files: src/sync/apply.ts (+test)
 
-- [ ] T036: Motor `runSync` (handshake + push + pull)
+- [x] T036: Motor `runSync` (handshake + push + pull)
   - Acceptance: `runSync(peer, transport)` hace `HELLO`/`HELLO_ACK`, sirve `OPS` desde el cursor pedido, aplica las ops recibidas (T035) y confirma con `ACK`; reanudable desde el último cursor si se corta
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (2 bases convergen con MemoryTransport; reintento no duplica)
   - Files: src/sync/engine.ts (+test), src/sync/transport.ts (MemoryTransport)
