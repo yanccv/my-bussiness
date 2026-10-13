@@ -7,7 +7,7 @@ export interface SyncState {
   lastSyncAt: string | null;
   lastError: string | null;
   peers: Record<string, { lastSyncAt: string | null; appliedThrough: number }>;
-  conflicts: Array<{ id: string; entityType: string; entityId: string }>;
+  conflicts: { id: string; entityType: string; entityId: string }[];
 }
 
 export const useSync = () => {
