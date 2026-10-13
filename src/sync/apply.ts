@@ -1,7 +1,7 @@
-import { newId, nowIsoUtc } from '@/repositories/base';
+import { nowIsoUtc } from '@/repositories/base';
 import { marcarAplicada } from '@/repositories/syncApplied';
 import type { NewAppliedOp } from '@/db/schema';
-import { gastos, pagos, productos, reposicion_lineas, reposiciones, venta_lineas, ventas } from '@/db/schema';
+import { pagos } from '@/db/schema';
 import type { OutboxOp } from './protocol';
 import type { SyncStore } from './store';
 import { deltaStockGastoDelete, deltaStockReposicion, deltaStockReposicionDelete, deltaStockVenta, deltaStockVentaDelete } from './applyStock';
@@ -12,29 +12,8 @@ export function isCriticalEntity(t: string): boolean {
   return CRITICAL.has(t);
 }
 
-export function applyOp(op: OutboxOp, store: SyncStore) {
-  const at = nowIsoUtc();
-  const applied: NewAppliedOp[] = [];
-  const conflicts: any[] = [];
-
-  if (store.isApplied(op.operationId)) return { applied, conflicts };
-
-  if (isCriticalEntity(op.entityType)) {
-    if (store.hasPendingLocalOp(op.entityType, op.entityId)) {
-      conflicts.push({
-        entityType: op.entityType,
-        entityId: op.entityId,
-        reason: 'pending-local-change',
-        localUpdatedAt: null,
-        remoteUpdatedAt: null,
-        localPayload: null,
-        remotePayload: op.payload,
-      });
-      store.recordConflict(conflicts[0]);
-      return { applied, conflicts };
-    }
-  }
-
+/** Aplica el payload de una op a la entidad, sin chequear conflictos. */
+export function applyEntityOp(op: OutboxOp, store: SyncStore, at: string): void {
   switch (op.entityType) {
     case 'venta':
       if (op.action === 'create') {
@@ -107,6 +86,33 @@ export function applyOp(op: OutboxOp, store: SyncStore) {
       store.upsertGeneric(op.entityType, op.entityId, op.action, op.payload, at);
       break;
   }
+}
+
+export function applyOp(op: OutboxOp, store: SyncStore) {
+  const at = nowIsoUtc();
+  const applied: NewAppliedOp[] = [];
+  const conflicts: any[] = [];
+
+  if (store.isApplied(op.operationId)) return { applied, conflicts };
+
+  if (isCriticalEntity(op.entityType)) {
+    if (store.hasPendingLocalOp(op.entityType, op.entityId)) {
+      conflicts.push({
+        entityType: op.entityType,
+        entityId: op.entityId,
+        reason: 'pending-local-change',
+        localUpdatedAt: null,
+        remoteUpdatedAt: null,
+        localPayload: null,
+        remotePayload: op.payload,
+        remoteOp: op,
+      });
+      store.recordConflict(conflicts[0]);
+      return { applied, conflicts };
+    }
+  }
+
+  applyEntityOp(op, store, at);
 
   const ap: NewAppliedOp = {
     operation_id: op.operationId,

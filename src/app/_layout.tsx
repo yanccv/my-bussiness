@@ -3,11 +3,15 @@ import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, Text, View } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { initDb } from '@/db/client';
+import { initLanTransport } from '@/sync/transports/registerLan';
+import { initBluetoothTransport } from '@/sync/transports/registerBt';
 
 let bootError: string | null = null;
 
 try {
   initDb();
+  initLanTransport();
+  initBluetoothTransport();
 } catch (e) {
   bootError = e instanceof Error ? e.message : String(e);
 }

@@ -11,8 +11,10 @@ export interface SyncConflictItem {
   id: string;
   entityType: string;
   entityId: string;
+  reason?: string;
   localPayload?: unknown;
   remotePayload?: unknown;
+  remoteOp?: unknown;
 }
 
 export interface SyncUiState {
@@ -26,6 +28,7 @@ export interface SyncUiState {
   markSynced: (peerId: string, appliedThrough: number) => void;
   addConflict: (c: SyncConflictItem) => void;
   clearConflicts: () => void;
+  removeConflict: (id: string) => void;
 }
 
 export const useSyncStore = create<SyncUiState>((set) => ({
@@ -47,4 +50,6 @@ export const useSyncStore = create<SyncUiState>((set) => ({
     })),
   addConflict: (c) => set((state) => ({ conflicts: [...state.conflicts, c] })),
   clearConflicts: () => set({ conflicts: [] }),
+  removeConflict: (id) =>
+    set((state) => ({ conflicts: state.conflicts.filter((c) => c.id !== id) })),
 }));

@@ -217,17 +217,17 @@
 
 ### Fase 4 — UI de sync
 
-- [ ] T041: Estado/hook de sync
+- [x] T041: Estado/hook de sync
   - Acceptance: hook/store que expone progreso, errores, última sync por par y conflictos pendientes; sin lógica de red en componentes
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
   - Files: src/sync/state.ts (+test), src/components/sync/*
 
-- [ ] T042: Pantalla Ajustes → Sincronización
+- [x] T042: Pantalla Ajustes → Sincronización
   - Acceptance: elegir transporte/par y botón sincronizar; muestra estado (idle/sincronizando/OK/error)
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + APK en dispositivo
   - Files: src/app/(tabs)/ajustes/sincronizacion.tsx, src/app/(tabs)/ajustes/index.tsx, src/app/(tabs)/ajustes/_layout.tsx
 
-- [ ] T043: Resolución manual de conflictos (UI)
+- [x] T043: Resolución manual de conflictos (UI)
   - Acceptance: bandeja de conflictos con diff minimal (local vs remoto + timestamps) y elección local/remoto/fusionar; al resolver se encola nueva operación y se propaga
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + APK en dispositivo
   - Files: src/components/sync/ConflictList.tsx, src/components/sync/*, src/sync/engine.ts (aplicar resolución), src/app/(tabs)/ajustes/sincronizacion.tsx

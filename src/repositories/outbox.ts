@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { getDb, type AppDatabase } from '@/db/client';
 import { device_meta, outbox } from '@/db/schema';
-import type { NewOutboxItem } from '@/db/schema';
+import type { NewOutboxItem, OutboxItem } from '@/db/schema';
 import { getDeviceId } from '@/sync/peers';
 import { newId, nowIsoUtc, type OperationAction } from './base';
 
@@ -97,4 +97,15 @@ export async function countOutboxByStatus(status: OutboxStatus): Promise<number>
     .from(outbox)
     .where(eq(outbox.status, status));
   return rows[0]?.value ?? 0;
+}
+
+export interface OutboxOpRow extends OutboxItem {}
+
+/** Devuelve las ops pendientes de enviar (para el motor de sync). */
+export function listOutboxOps(executor: AppDatabase = getDb()): OutboxOpRow[] {
+  return executor
+    .select()
+    .from(outbox)
+    .where(sql`${outbox.status} IN ('pending', 'failed', 'sending', 'sent')`)
+    .all() as OutboxOpRow[];
 }

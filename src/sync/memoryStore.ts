@@ -1,18 +1,47 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { AppDatabase } from '@/db/client';
-import { gastos, productos, reposicion_lineas, reposiciones, sync_meta, venta_lineas, ventas } from '@/db/schema';
+import { areas_venta, cliente_area_venta, cliente_slot_productos, clientes, gasto_lineas, gastos, outbox, productos, promociones, reposicion_lineas, reposiciones, sync_meta, venta_lineas, ventas } from '@/db/schema';
 import { newId, nowIsoUtc } from '@/repositories/base';
 import { yaAplicada } from '@/repositories/syncApplied';
-import { cursorKey, getCursor as getPeerCursor, parseCursor, setCursor as setPeerCursor , getDeviceId } from './peers';
+import { getCursor as getPeerCursor, parseCursor, setCursor as setPeerCursor } from './peers';
 import type { SyncStore } from './store';
 
-export function createMemoryStore(db: AppDatabase): SyncStore {
+/** Columnas editables por cada entidad genérica (payload = { id, ...input }). */
+const GENERIC_COLUMNS: Record<string, string[]> = {
+  cliente: ['nombre', 'telefono', 'email', 'direccion', 'notas'],
+  producto: ['nombre', 'nombre_corto', 'codigo', 'precio', 'imagen_uri', 'fabricado'],
+  area_venta: ['nombre'],
+  promocion: ['nombre', 'descripcion', 'tipo_descuento', 'valor', 'activa', 'fecha_inicio', 'fecha_fin'],
+  cliente_area_venta: ['cliente_id', 'area_venta_id'],
+  cliente_slot_productos: [],
+};
+
+function pickColumns(payload: any, cols: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const c of cols) {
+    if (payload[c] !== undefined && payload[c] !== null) out[c] = payload[c];
+  }
+  return out;
+}
+
+export function createDbStore(db: AppDatabase): SyncStore {
   const applied = new Set<string>();
   const conflicts: any[] = [];
   return {
     db,
-    hasPendingLocalOp(): boolean {
-      return false;
+    hasPendingLocalOp(entityType: string, entityId: string): boolean {
+      const rows = db
+        .select({ id: outbox.id })
+        .from(outbox)
+        .where(
+          and(
+            eq(outbox.entity_type, entityType),
+            eq(outbox.entity_id, entityId),
+            sql`${outbox.status} IN ('pending', 'sending', 'failed')`,
+          ),
+        )
+        .all();
+      return rows.length > 0;
     },
     getProducto(id: string) {
       const row = db.select().from(productos).where(eq(productos.id, id)).get() as any;
@@ -119,12 +148,19 @@ export function createMemoryStore(db: AppDatabase): SyncStore {
         .run();
       if (payload.tipo === 'materia_prima' && Array.isArray(payload.lineas)) {
         for (const l of payload.lineas) {
-          db.insert(reposicion_lineas)
+          db.insert(gasto_lineas)
             .values({
               id: l.id ?? newId(),
-              reposicion_id: id,
-              producto_id: l.producto_id ?? null,
-            } as any)
+              gasto_id: id,
+              nombre: l.nombre,
+              cantidad: l.cantidad ?? 0,
+              precio_unitario: l.precio_unitario ?? 0,
+              subtotal: l.subtotal ?? 0,
+              created_at: at,
+              updated_at: at,
+              deleted_at: null,
+              version: 1,
+            })
             .run();
         }
       }
@@ -199,8 +235,155 @@ export function createMemoryStore(db: AppDatabase): SyncStore {
           .run();
       }
     },
-    upsertGeneric() {},
-    markApplied(op?: any) {},
+    upsertGeneric(entityType: string, entityId: string, action: string, payload: any, at: string) {
+      const cols = GENERIC_COLUMNS[entityType];
+      if (!cols) return;
+      const values = pickColumns(payload ?? {}, cols);
+
+      if (entityType === 'cliente') {
+        const base = { id: entityId, ...values };
+        if (action === 'delete') {
+          db.update(clientes)
+            .set({ activo: false, deleted_at: at, updated_at: at })
+            .where(eq(clientes.id, entityId))
+            .run();
+          return;
+        }
+        db.insert(clientes)
+          .values({ ...base, activo: true, created_at: at, updated_at: at, deleted_at: null, version: 1 } as any)
+          .onConflictDoUpdate({
+            target: clientes.id,
+            set: { ...values, activo: true, updated_at: at, deleted_at: null, version: sql`${clientes.version} + 1` },
+          })
+          .run();
+        return;
+      }
+
+      if (entityType === 'producto') {
+        if (action === 'delete') {
+          db.update(productos)
+            .set({ activo: false, deleted_at: at, updated_at: at })
+            .where(eq(productos.id, entityId))
+            .run();
+          return;
+        }
+        db.insert(productos)
+          .values({ ...values, id: entityId, activo: true, stock: 0, created_at: at, updated_at: at, deleted_at: null, version: 1 } as any)
+          .onConflictDoUpdate({
+            target: productos.id,
+            set: { ...values, activo: true, updated_at: at, deleted_at: null, version: sql`${productos.version} + 1` },
+          })
+          .run();
+        return;
+      }
+
+      if (entityType === 'area_venta') {
+        if (action === 'delete') {
+          db.update(areas_venta)
+            .set({ activo: false, deleted_at: at, updated_at: at })
+            .where(eq(areas_venta.id, entityId))
+            .run();
+          return;
+        }
+        const nombre = payload?.nombre ?? values.nombre;
+        db.insert(areas_venta)
+          .values({ id: entityId, nombre, activo: true, created_at: at, updated_at: at, deleted_at: null, version: 1 } as any)
+          .onConflictDoUpdate({
+            target: areas_venta.id,
+            set: { ...values, activo: true, updated_at: at, deleted_at: null, version: sql`${areas_venta.version} + 1` },
+          })
+          .run();
+        return;
+      }
+
+      if (entityType === 'promocion') {
+        if (action === 'delete') {
+          db.update(promociones)
+            .set({ activa: false, deleted_at: at, updated_at: at })
+            .where(eq(promociones.id, entityId))
+            .run();
+          return;
+        }
+        db.insert(promociones)
+          .values({ ...values, id: entityId, precio_calculado: null, activa: payload?.activa ?? true, fecha_inicio: payload?.fecha_inicio ?? at, fecha_fin: payload?.fecha_fin ?? at, created_at: at, updated_at: at, deleted_at: null, version: 1 } as any)
+          .onConflictDoUpdate({
+            target: promociones.id,
+            set: { ...values, activa: payload?.activa ?? true, updated_at: at, deleted_at: null, version: sql`${promociones.version} + 1` },
+          })
+          .run();
+        return;
+      }
+
+      if (entityType === 'cliente_area_venta') {
+        if (action === 'delete') {
+          const { cliente_id, area_venta_id } = payload ?? {};
+          if (cliente_id && area_venta_id) {
+            db.update(cliente_area_venta)
+              .set({ deleted_at: at, updated_at: at })
+              .where(and(eq(cliente_area_venta.cliente_id, cliente_id), eq(cliente_area_venta.area_venta_id, area_venta_id)))
+              .run();
+          } else {
+            db.update(cliente_area_venta)
+              .set({ deleted_at: at, updated_at: at })
+              .where(eq(cliente_area_venta.id, entityId))
+              .run();
+          }
+          return;
+        }
+        const cliId = payload?.cliente_id;
+        const areaId = payload?.area_venta_id;
+        if (!cliId || !areaId) return;
+        const existing = db
+          .select()
+          .from(cliente_area_venta)
+          .where(and(eq(cliente_area_venta.cliente_id, cliId), eq(cliente_area_venta.area_venta_id, areaId)))
+          .get() as any;
+        const rowId = existing?.id ?? entityId ?? newId();
+        db.insert(cliente_area_venta)
+          .values({ id: rowId, cliente_id: cliId, area_venta_id: areaId, asignado_at: at, created_at: at, updated_at: at, deleted_at: null } as any)
+          .onConflictDoUpdate({ target: cliente_area_venta.id, set: { deleted_at: null, updated_at: at } })
+          .run();
+        return;
+      }
+
+      if (entityType === 'cliente_slot_productos') {
+        if (action === 'delete') return;
+        const cliId = payload?.cliente_id;
+        const slots: unknown[] = payload?.producto_ids ?? [];
+        if (!cliId) return;
+        db.delete(cliente_slot_productos)
+          .where(eq(cliente_slot_productos.cliente_id, cliId))
+          .run();
+        slots.forEach((pid, indice) => {
+          if (!pid) return;
+          db.insert(cliente_slot_productos)
+            .values({
+              id: newId(),
+              cliente_id: cliId,
+              slot: indice,
+              producto_id: pid as string,
+              created_at: at,
+              updated_at: at,
+              deleted_at: null,
+            })
+            .run();
+        });
+        return;
+      }
+    },
+    markApplied(op?: any) {
+      if (op?.operation_id) applied.add(op.operation_id);
+    },
+    markSent(operationIds: string[]) {
+      if (operationIds.length === 0) return;
+      const now = nowIsoUtc();
+      for (const id of operationIds) {
+        db.update(outbox)
+          .set({ status: 'sent', last_attempt_at: now, error: null })
+          .where(eq(outbox.operation_id, id))
+          .run();
+      }
+    },
     isApplied(opId: string) {
       return yaAplicada(opId) || applied.has(opId);
     },
@@ -218,4 +401,9 @@ export function createMemoryStore(db: AppDatabase): SyncStore {
       return getPeerCursor(peer, db);
     },
   } as any;
+}
+
+/** Alias descriptivo: el store toca la DB real, no es memoria. */
+export function createMemoryStore(db: AppDatabase): SyncStore {
+  return createDbStore(db);
 }

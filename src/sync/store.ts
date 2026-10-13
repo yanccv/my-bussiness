@@ -3,7 +3,7 @@ import type { AppDatabase } from '@/db/client';
 import { gastos, productos, reposicion_lineas, reposiciones, venta_lineas, ventas } from '@/db/schema';
 import { newId, nowIsoUtc } from '@/repositories/base';
 import type { AppliedOp } from '@/db/schema';
-import type { SyncMessage } from './protocol';
+import type { OutboxOp, SyncMessage } from './protocol';
 
 export type ConflictReason = 'pending-local-change' | 'timestamp-overlap';
 
@@ -15,6 +15,7 @@ export interface SyncConflict {
   remoteUpdatedAt: string | null;
   localPayload: unknown;
   remotePayload: unknown;
+  remoteOp: OutboxOp;
 }
 
 export type ApplyResult = {
@@ -39,6 +40,7 @@ export interface SyncStore {
   upsertGeneric(entityType: string, entityId: string, action: string, payload: any, at: string): void;
   markApplied(op?: AppliedOp): void;
   isApplied(operationId: string): boolean;
+  markSent(operationIds: string[]): void;
   recordConflict(conflict: SyncConflict): void;
   getAppliedThroughSeq(): number;
   setCursor(peerDeviceId: string, seq: number): number;

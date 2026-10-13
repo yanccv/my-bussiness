@@ -27,8 +27,8 @@ export class BluetoothClassicTransport implements SyncTransport {
     const bt: RNBluetoothClassic = require('react-native-bluetooth-classic');
     this.bt = bt;
     this.decoder = new FrameDecoder();
-    this.frameHandlers.clear();
-    this.peerHandlers.clear();
+    // El motor registra onFrame/onPeer ANTES de start(): no limpiar los sets,
+    // o los handlers del engine se borran en cada inicio.
     this.running = true;
 
     bt.onDataReceived((data: any) => {

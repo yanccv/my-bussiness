@@ -34,8 +34,8 @@ export class LanTransport implements SyncTransport {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const tcp: any = require('react-native-tcp-socket');
     this.decoder = new FrameDecoder();
-    this.frameHandlers.clear();
-    this.peerHandlers.clear();
+    // El motor registra onFrame/onPeer ANTES de start(): no limpiar los sets,
+    // o los handlers del engine se borran en cada inicio.
     this.clients = [];
     this.running = true;
 
@@ -169,5 +169,8 @@ export class LanTransport implements SyncTransport {
 }
 
 export function registerLanTransport(): void {
-  registerTransport('lan', () => new LanTransport());
+  registerTransport('lan', (options?: unknown) => {
+    const opts = (options ?? {}) as LanTransportOptions;
+    return new LanTransport(opts);
+  });
 }

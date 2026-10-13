@@ -20,7 +20,7 @@ export interface SyncTransport {
   onPeer(handler: (state: PeerState) => void): () => void;
 }
 
-export type TransportFactory = () => SyncTransport;
+export type TransportFactory = (options?: unknown) => SyncTransport;
 
 const registry = new Map<TransportId, TransportFactory>();
 
@@ -28,10 +28,10 @@ export function registerTransport(id: TransportId, factory: TransportFactory): v
   registry.set(id, factory);
 }
 
-export function createTransport(id: TransportId): SyncTransport {
+export function createTransport(id: TransportId, options?: unknown): SyncTransport {
   const factory = registry.get(id);
   if (!factory) throw new Error(`transporte no registrado: ${id}`);
-  return factory();
+  return factory(options);
 }
 
 export function listTransports(): TransportId[] {

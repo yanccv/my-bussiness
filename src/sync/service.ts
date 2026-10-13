@@ -1,0 +1,121 @@
+import { and, eq, sql } from 'drizzle-orm';
+import { getDb } from '@/db/client';
+import { outbox } from '@/db/schema';
+import { listOutboxOps } from '@/repositories/outbox';
+import { marcarAplicada } from '@/repositories/syncApplied';
+import { nowIsoUtc } from '@/repositories/base';
+import { runSync, type RunSyncResult } from '@/sync/engine';
+import { createDbStore } from '@/sync/memoryStore';
+import { applyEntityOp } from '@/sync/apply';
+import { createTransport, type TransportId } from '@/sync/transport';
+import type { OutboxOp } from '@/sync/protocol';
+import { useSyncStore } from './state/syncStore';
+
+export interface SincronizarParams {
+  transportId: TransportId;
+  transportOptions?: unknown;
+  peerDeviceId?: string;
+  role?: 'host' | 'client';
+}
+
+/** Ops del outbox listas para viajar (aún no enviadas o a reintentar). */
+function pendingOpsForWire(): OutboxOp[] {
+  return listOutboxOps(getDb())
+    .filter((r) => r.status !== 'aborted')
+    .map((r) => ({
+      operationId: r.operation_id,
+      originDeviceId: r.origin_device_id,
+      entityType: r.entity_type as OutboxOp['entityType'],
+      entityId: r.entity_id,
+      action: r.action as OutboxOp['action'],
+      payload: r.payload ? JSON.parse(r.payload) : null,
+      seq: r.seq,
+    }));
+}
+
+export async function sincronizarAhora(params: SincronizarParams): Promise<RunSyncResult> {
+  const store = useSyncStore.getState();
+  store.setStatus('connecting');
+  store.setError(null);
+  store.clearConflicts();
+
+  try {
+    const localOps = pendingOpsForWire();
+    const db = getDb();
+    const dbStore = createDbStore(db);
+    const transport = createTransport(params.transportId, params.transportOptions);
+
+    const result = await runSync(params.peerDeviceId ?? '', localOps, transport, dbStore, {
+      role: params.role ?? 'client',
+      schemaVersion: 0,
+    });
+
+    const peerId = result.peerId;
+    useSyncStore.getState().markSynced(peerId, result.appliedThroughSeq);
+    for (const c of result.conflicts) {
+      const opId = (c.remoteOp as OutboxOp | undefined)?.operationId;
+      useSyncStore.getState().addConflict({
+        id: opId ?? `${c.entityType}:${c.entityId}:${result.appliedThroughSeq}`,
+        entityType: c.entityType,
+        entityId: c.entityId,
+        reason: c.reason,
+        localPayload: c.localPayload,
+        remotePayload: c.remotePayload,
+        remoteOp: c.remoteOp,
+      });
+    }
+    return result;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    useSyncStore.getState().setError(msg);
+    useSyncStore.getState().setStatus('error');
+    throw e;
+  }
+}
+
+/**
+ * Resuelve un conflicto:
+ * - 'local': se mantiene el cambio local; la op remota se marca aplicada para
+ *   no re-procesarla en futuros syncs.
+ * - 'remote': se aplica la op remota localmente y se descarta el conflicto.
+ */
+export function resolverConflicto(id: string, eleccion: 'local' | 'remote'): void {
+  const ui = useSyncStore.getState();
+  const conflicto = ui.conflicts.find((c) => c.id === id);
+  if (!conflicto) return;
+
+  const db = getDb();
+  const remoteOp = conflicto.remoteOp as OutboxOp | undefined;
+  if (!remoteOp) {
+    ui.removeConflict(id);
+    return;
+  }
+
+  if (eleccion === 'remote') {
+    // Aplicar la op remota de forma forzada (sin el gate de conflicto).
+    const store = createDbStore(db);
+    applyEntityOp(remoteOp, store, nowIsoUtc());
+    // La op local pendiente de la misma entidad queda abortada: no debe volver
+    // a viajar, la version ganadora es la remota.
+    db.update(outbox)
+      .set({ status: 'aborted', error: 'resolved:remote' })
+      .where(
+        and(
+          eq(outbox.entity_type, remoteOp.entityType),
+          eq(outbox.entity_id, remoteOp.entityId),
+          sql`${outbox.status} IN ('pending', 'sending', 'failed')`,
+        ),
+      )
+      .run();
+  }
+  // En ambos casos la op remota queda registrada como aplicada: el dedupe
+  // idempotente evita re-procesarla en futuros syncs.
+  marcarAplicada({
+    operation_id: remoteOp.operationId,
+    origin_device_id: remoteOp.originDeviceId,
+    entity_type: remoteOp.entityType,
+    entity_id: remoteOp.entityId,
+  });
+
+  ui.removeConflict(id);
+}

@@ -1,23 +1,25 @@
-import type { OutboxOp, SyncMessage, AckMessage as AckT, HelloAckMessage as HelloAckT, HelloMessage as HelloT, OpsMessage as OpsT, PullMessage as PullT } from './protocol';
-import { AckMessage, FrameDecoder, HelloAckMessage, HelloMessage, OpsMessage, PROTOCOL_VERSION, PullMessage, encodeMessage, isProtocolCompatible } from './protocol';
+import type { SyncMessage, OutboxOp, AckMessage as AckT, HelloAckMessage as HelloAckT, HelloMessage as HelloT, OpsMessage as OpsT, PullMessage as PullT } from './protocol';
+import { FrameDecoder, PROTOCOL_VERSION, encodeMessage, isProtocolCompatible } from './protocol';
 import { opsParaEnviar } from './oplog';
 import { getDeviceId } from './peers';
 import { applyOp } from './apply';
-import type { SyncStore } from './store';
+import type { SyncStore, SyncConflict } from './store';
 import type { SyncTransport } from './transport';
-import { nowIsoUtc } from '@/repositories/base';
-import { marcarAplicada } from '@/repositories/syncApplied';
 
 export interface RunSyncOptions {
   maxBatch?: number;
   schemaVersion?: number;
   appVersion?: string;
+  role?: 'host' | 'client';
+  timeoutMs?: number;
 }
 
 export interface RunSyncResult {
   sent: OutboxOp[];
   received: OutboxOp[];
   appliedThroughSeq: number;
+  conflicts: SyncConflict[];
+  peerId: string;
 }
 
 export async function runSync(
@@ -27,16 +29,22 @@ export async function runSync(
   store: SyncStore,
   opts: RunSyncOptions = {},
 ): Promise<RunSyncResult> {
-  const { maxBatch = 100, schemaVersion = 0, appVersion = '1.0.0' } = opts;
+  const {
+    maxBatch = 100,
+    schemaVersion = 0,
+    appVersion = '1.0.0',
+    role = 'client',
+    timeoutMs = role === 'host' ? 60000 : 5000,
+  } = opts;
   const deviceId = getDeviceId();
   const decoder = new FrameDecoder();
 
-  const frames: Uint8Array[] = [];
   const received: OutboxOp[] = [];
+  const conflicts: SyncConflict[] = [];
   let appliedThroughSeq = store.getCursor(peerDeviceId);
 
-  let resolver: ((v: any) => void) | null = null;
-  const done = new Promise((res) => {
+  let resolver: ((v: RunSyncResult) => void) | null = null;
+  const done = new Promise<RunSyncResult>((res) => {
     resolver = res;
   });
 
@@ -46,11 +54,15 @@ export async function runSync(
     }
   });
 
-  let step: 'idle' | 'hello' | 'pull' | 'recv' | 'bye' = 'idle';
   let helloFrom: string | null = null;
+  let lastSentOpIds: string[] = [];
 
   function send(msg: SyncMessage) {
     transport.send(encodeMessage(msg)).catch(() => {});
+  }
+
+  function peerKey(): string {
+    return helloFrom ?? peerDeviceId;
   }
 
   function handle(msg: SyncMessage) {
@@ -67,22 +79,25 @@ export async function runSync(
         deviceId,
         appVersion,
       } as HelloAckT);
-      step = 'pull';
-      send({ type: 'PULL', fromSeq: store.getCursor(peerDeviceId) } as PullT);
+      appliedThroughSeq = store.getCursor(helloFrom);
+      send({ type: 'PULL', fromSeq: appliedThroughSeq } as PullT);
       return;
     }
     if (msg.type === 'HELLO_ACK') {
-      step = 'pull';
-      send({ type: 'PULL', fromSeq: store.getCursor(peerDeviceId) } as PullT);
+      const ackFrom = (msg as HelloAckT).deviceId;
+      if (!helloFrom) helloFrom = ackFrom;
+      appliedThroughSeq = store.getCursor(ackFrom);
+      send({ type: 'PULL', fromSeq: appliedThroughSeq } as PullT);
       return;
     }
     if (msg.type === 'PULL') {
       const fromSeq = (msg as PullT).fromSeq;
-      const toSend = opsParaEnviar(localOps, fromSeq, (helloFrom ?? peerDeviceId)).slice(0, maxBatch);
+      const toSend = opsParaEnviar(localOps, fromSeq, peerKey()).slice(0, maxBatch);
       if (toSend.length) {
+        lastSentOpIds = toSend.map((op) => op.operationId);
         send({ type: 'OPS', ops: toSend } as OpsT);
       } else {
-        send({ type: 'ACK', appliedThroughSeq: store.getCursor(peerDeviceId) } as AckT);
+        send({ type: 'ACK', appliedThroughSeq: store.getCursor(peerKey()) } as AckT);
       }
       return;
     }
@@ -90,9 +105,11 @@ export async function runSync(
       for (const op of (msg as OpsT).ops) {
         received.push(op);
         const res = applyOp(op, store);
-        if (res.conflicts.length) continue;
+        if (res.conflicts.length) {
+          conflicts.push(...res.conflicts);
+          continue;
+        }
         for (const ap of res.applied) {
-          marcarAplicada({ operation_id: ap.operation_id, origin_device_id: ap.origin_device_id, entity_type: ap.entity_type, entity_id: ap.entity_id });
           store.markApplied(ap as any);
           if (ap.operation_id === op.operationId) {
             appliedThroughSeq = Math.max(appliedThroughSeq, op.seq);
@@ -104,31 +121,44 @@ export async function runSync(
     }
     if (msg.type === 'ACK') {
       const ats = (msg as AckT).appliedThroughSeq;
-      if (ats > 0) store.setCursor(peerDeviceId, ats);
-      unsubFrame();
-      if (resolver) resolver({ sent: [], received, appliedThroughSeq: store.getCursor(peerDeviceId) });
+      const targetKey = peerKey();
+      if (ats > 0) store.setCursor(targetKey, ats);
+      if (lastSentOpIds.length > 0) {
+        store.markSent(lastSentOpIds);
+        lastSentOpIds = [];
+      }
+      resolve(targetKey);
       return;
     }
     if (msg.type === 'BYE') {
-      unsubFrame();
-      if (resolver) resolver({ sent: [], received, appliedThroughSeq: store.getCursor(peerDeviceId) });
+      resolve(peerKey());
       return;
     }
   }
 
-  await transport.start({ role: 'client', deviceId });
+  function resolve(targetKey: string) {
+    unsubFrame();
+    if (resolver) {
+      resolver({ sent: [], received, appliedThroughSeq: store.getCursor(targetKey), conflicts, peerId: targetKey });
+      resolver = null;
+    }
+  }
+
+  await transport.start({ role, deviceId });
   send({ type: 'HELLO', protocolVersion: PROTOCOL_VERSION, schemaVersion, deviceId, appVersion } as HelloT);
 
   try {
     const res = await Promise.race([
       done,
-      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000)),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), timeoutMs)),
     ]);
-    return res as RunSyncResult;
+    return res;
   } catch (e) {
     unsubFrame();
     throw e;
   } finally {
-    try { await transport.stop(); } catch {}
+    try {
+      await transport.stop();
+    } catch {}
   }
 }
