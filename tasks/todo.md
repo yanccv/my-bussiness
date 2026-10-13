@@ -134,3 +134,104 @@
   - Acceptance: los reportes diario (día mostrado) y mensual (mes seleccionado) muestran los cobros del periodo (pagos recibidos de crédito, incluido el abono inicial) con total y cantidad; excluye pagos de ventas anuladas; se calcula vía `pagosParaReporte` + `resumenPagos`
   - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (137 tests) + APK en dispositivo
   - Files: src/services/reportes.ts (+test), src/repositories/reportes.ts (pagosParaReporte), src/app/(tabs)/reportes/diario.tsx, src/app/(tabs)/reportes/mensual.tsx, SPEC-core.md
+
+## Sincronización (SPEC-sync.md)
+
+### Fase 1 — Fundamentos (sync-core)
+
+- [x] T028: Identidad real de dispositivo + `origin_device_id` en outbox
+  - Acceptance: cada instalación genera un `device_id` (UUID) y lo persiste en `device_meta` (fin de la constante `'primary-device'`); cada item del outbox guarda `origin_device_id`; migración aplica sin pérdida
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (identidad + migraciones verdes)
+  - Files: src/db/schema.ts, src/db/migrations/0008_*.sql, src/repositories/outbox.ts, src/sync/peers.ts (+test), src/db/migrations/index.ts
+
+- [x] T029: Dedupe idempotente (`applied_ops`)
+  - Acceptance: tabla `applied_ops(operation_id PK, origin_device_id, entity_type, entity_id, applied_at)`; helpers `yaAplicada(operationId)` y `marcarAplicada(op)` que evitan reaplicar una operación entrante
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (aplicar 2 veces = 1 efecto)
+  - Files: src/db/schema.ts, src/db/migrations/0009_*.sql, src/repositories/syncApplied.ts (+test), src/db/migrations/index.ts
+
+- [x] T030: Protocolo y framing
+  - Acceptance: `SyncMessage` (`HELLO`/`HELLO_ACK`/`PULL`/`OPS`/`ACK`/`BYE`) tipado y encode/decode con prefijo de longitud (u32 BE) + JSON UTF-8; chunking y gzip opcionales; rechazo por versión incompatible
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (round-trip y troceado de frames)
+  - Files: src/sync/protocol.ts, src/sync/protocol.test.ts, src/sync/types.ts
+
+- [x] T031: Interfaz `SyncTransport` + transporte en memoria
+  - Acceptance: interfaz `SyncTransport` (start/send/onFrame/onPeer/stop) + `MemoryTransport` de dos extremos conectados in-process, reutilizable en tests; registro de transportes por `id`
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (echo de frames entre 2 MemoryTransport)
+  - Files: src/sync/transport.ts, src/sync/transport.test.ts, src/sync/types.ts
+
+- [x] Checkpoint Fase 1: identidad, dedupe, framing y transporte en memoria verdes (tsc + lint + 155 tests)
+
+### Fase 2 — Motor de sync (sync-core)
+
+- [ ] T032: Cursores por par
+  - Acceptance: lectura/escritura en `sync_meta` de `peer:<deviceId>:last_seq` (mayor seq aplicado del par) y del `last_seq` propio; API tipada `cursorDe(peer)` / `setCursor(peer, seq)`
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
+  - Files: src/sync/peers.ts (+test), src/db/schema.ts (si aplica)
+
+- [ ] T033: Op-log (servir operaciones + anti-eco)
+  - Acceptance: `opsDesde(seq, peerDeviceId)` devuelve las operaciones del outbox con `seq > cursor` en estado `pending|sending|sent`, excluyendo las cuyo `origin_device_id` sea el par (anti-eco); no borra ops del log
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
+  - Files: src/sync/oplog.ts (+test)
+
+- [ ] T034: Payloads sin `stock` + derivación de stock al aplicar
+  - Acceptance: el payload de `producto` en el outbox excluye `stock`; al aplicar una `venta`/`gasto`/`reposicion` entrante, el stock local se recalcula con el mismo delta (idempotente por `applied_ops`)
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
+  - Files: src/repositories/productos.ts, src/sync/applyStock.ts (+test), src/sync/types.ts
+
+- [ ] T035: Aplicar operación entrante (upsert + conflicto)
+  - Acceptance: aplicar una op entrante hace upsert por `entity_id` según `action`; si la entidad es crítica (venta/pago/gasto/reposicion) y hay solape de `updated_at` → se registra `Conflict` y no se pisa; el resto resuelve LWW por `updated_at` con desempate `origin_device_id`
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (node:sqlite, integración)
+  - Files: src/sync/apply.ts (+test)
+
+- [ ] T036: Motor `runSync` (handshake + push + pull)
+  - Acceptance: `runSync(peer, transport)` hace `HELLO`/`HELLO_ACK`, sirve `OPS` desde el cursor pedido, aplica las ops recibidas (T035) y confirma con `ACK`; reanudable desde el último cursor si se corta
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run (2 bases convergen con MemoryTransport; reintento no duplica)
+  - Files: src/sync/engine.ts (+test), src/sync/transport.ts (MemoryTransport)
+
+### Checkpoint: sync-core
+- [ ] Tests verdes; dos bases convergen con `MemoryTransport`; reintento idempotente; conflicto crítico pendiente; stock correcto
+
+### Fase 2 — Transporte LAN/hotspot
+
+- [ ] T037: Elegir servidor TCP/HTTP embebido en RN
+  - Acceptance: comparar opciones compatibles con Expo 57 / RN 0.86 (source-driven) y documentar la elegida + su plugin/permissions en SPEC-sync.md
+  - Verify: decisión registrada en SPEC-sync.md (Open Questions → Decisiones)
+  - Files: SPEC-sync.md
+
+- [ ] T038: `transport-lan` (host/cliente) + sync real en 2 dispositivos
+  - Acceptance: `SyncTransport` sobre red local/hotspot (un teléfono host, otro cliente); `runSync` completo entre 2 teléfonos con datos reales
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + APK en 2 dispositivos (producto/venta/gasto convergen)
+  - Files: src/sync/transports/lan.ts (+test), app.json, src/components/sync/* (mínimo)
+
+### Fase 3 — Bluetooth Classic
+
+- [ ] T039: Validar Bluetooth Classic en Expo 57/RN 0.86
+  - Acceptance: dev build con `react-native-bluetooth-classic` + `with-rn-bluetooth-classic` compila y expone accept/connect; permisos y plugin documentados
+  - Verify: build de desarrollo + prueba de conexión RFCOMM entre 2 dispositivos (Ask first por dependencia nativa/permisos)
+  - Files: app.json, package.json, SPEC-sync.md
+
+- [ ] T040: `transport-bt` (RFCOMM)
+  - Acceptance: `SyncTransport` sobre Bluetooth Classic (accept/connect); `runSync` entre 2 teléfonos sin red
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + 2 dispositivos sin red
+  - Files: src/sync/transports/bluetoothClassic.ts (+test), app.json
+
+### Fase 4 — UI de sync
+
+- [ ] T041: Estado/hook de sync
+  - Acceptance: hook/store que expone progreso, errores, última sync por par y conflictos pendientes; sin lógica de red en componentes
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run
+  - Files: src/sync/state.ts (+test), src/components/sync/*
+
+- [ ] T042: Pantalla Ajustes → Sincronización
+  - Acceptance: elegir transporte/par y botón sincronizar; muestra estado (idle/sincronizando/OK/error)
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + APK en dispositivo
+  - Files: src/app/(tabs)/ajustes/sincronizacion.tsx, src/app/(tabs)/ajustes/index.tsx, src/app/(tabs)/ajustes/_layout.tsx
+
+- [ ] T043: Resolución manual de conflictos (UI)
+  - Acceptance: bandeja de conflictos con diff minimal (local vs remoto + timestamps) y elección local/remoto/fusionar; al resolver se encola nueva operación y se propaga
+  - Verify: npx tsc --noEmit + npx expo lint + npx vitest run + APK en dispositivo
+  - Files: src/components/sync/ConflictList.tsx, src/components/sync/*, src/sync/engine.ts (aplicar resolución), src/app/(tabs)/ajustes/sincronizacion.tsx
+
+### Checkpoint final: Sincronización
+- [ ] npx expo lint + npx tsc --noEmit + npx vitest run verdes
+- [ ] Sync end-to-end verificado en dispositivo Android (LAN/hotspot y Bluetooth)

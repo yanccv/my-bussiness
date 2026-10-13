@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { randomUUID } from 'expo-crypto';
 import * as schema from './schema';
 import { migrations } from './migrations';
+import { LEGACY_DEVICE_ID, planDeviceId } from '@/sync/deviceId';
 
 const DB_NAME = 'mybusiness.db';
 
@@ -71,16 +72,25 @@ export function applyMigrations(): void {
 
 function ensureDevice(): void {
   const sqlite = getSqlite();
-  const row = sqlite.getFirstSync<{ device_id: string }>(
-    'SELECT `device_id` FROM `device_meta` WHERE `device_id` = ?',
-    'primary-device',
-  );
-  if (row) return;
+  const rows = sqlite.getAllSync<{ device_id: string }>('SELECT `device_id` FROM `device_meta`');
+  const plan = planDeviceId(rows.map((r) => r.device_id), () => randomUUID());
   const now = new Date().toISOString();
-  sqlite.runSync(
-    'INSERT INTO `device_meta` (`id`, `device_id`, `last_seq`, `created_at`, `updated_at`) VALUES (?, ?, 0, ?, ?)',
-    [randomUUID(), 'primary-device', now, now],
-  );
+
+  if (plan.action === 'insert') {
+    sqlite.runSync(
+      'INSERT INTO `device_meta` (`id`, `device_id`, `last_seq`, `created_at`, `updated_at`) VALUES (?, ?, 0, ?, ?)',
+      [randomUUID(), plan.deviceId, now, now],
+    );
+    return;
+  }
+
+  if (plan.action === 'update') {
+    sqlite.runSync('UPDATE `device_meta` SET `device_id` = ?, `updated_at` = ? WHERE `device_id` = ?', [
+      plan.deviceId,
+      now,
+      LEGACY_DEVICE_ID,
+    ]);
+  }
 }
 
 /**

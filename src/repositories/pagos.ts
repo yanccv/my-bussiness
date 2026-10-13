@@ -81,7 +81,7 @@ export async function registrarPago(input: RegistrarPagoInput): Promise<void> {
 
     enqueueOutboxSync(
       {
-        entity_type: 'pagos',
+        entity_type: 'pago',
         entity_id: pagoId,
         action: 'create',
         payload: {

@@ -93,6 +93,32 @@ describe('esquema resultante', () => {
     ).toThrow(/FOREIGN KEY/i);
     db.close();
   });
+
+  it('outbox.origin_device_id se agrega NOT NULL con el centinela legacy (0008)', () => {
+    const db = aplicarMigraciones();
+    const columnas = db.prepare("PRAGMA table_info('outbox')").all() as {
+      name: string;
+      notnull: number;
+      dflt_value: string | null;
+    }[];
+    const origin = columnas.find((c) => c.name === 'origin_device_id');
+
+    expect(origin).toBeDefined();
+    expect(origin?.notnull).toBe(1);
+    expect(origin?.dflt_value).toContain('primary-device');
+    db.close();
+  });
+
+  it('applied_ops rechaza el mismo operation_id dos veces (0009)', () => {
+    const db = aplicarMigraciones();
+    const insertar = db.prepare(
+      'INSERT INTO applied_ops (operation_id, origin_device_id, entity_type, entity_id) VALUES (?, ?, ?, ?)',
+    );
+
+    insertar.run('op-1', 'dev-1', 'producto', 'p-1');
+    expect(() => insertar.run('op-1', 'dev-1', 'producto', 'p-1')).toThrow(/UNIQUE|PRIMARY/i);
+    db.close();
+  });
 });
 
 describe('contenido de los .sql', () => {

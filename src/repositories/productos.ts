@@ -52,7 +52,8 @@ export async function createProducto(input: ProductoInput): Promise<string> {
     version: 1,
   });
 
-  await enqueueOutbox({ entity_type: 'producto', entity_id: id, action: 'create', payload: { id, ...input } });
+  const { stock, ...payload } = { id, ...input } as any;
+  await enqueueOutbox({ entity_type: 'producto', entity_id: id, action: 'create', payload });
   return id;
 }
 
@@ -75,7 +76,8 @@ export async function updateProducto(id: string, input: ProductoInput): Promise<
     })
     .where(eq(productos.id, id));
 
-  await enqueueOutbox({ entity_type: 'producto', entity_id: id, action: 'update', payload: { id, ...input } });
+  const { stock, ...payload } = { id, ...input } as any;
+  await enqueueOutbox({ entity_type: 'producto', entity_id: id, action: 'update', payload });
 }
 
 export async function softDeleteProducto(id: string): Promise<void> {

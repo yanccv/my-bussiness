@@ -2,6 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { getDb, type AppDatabase } from '@/db/client';
 import { device_meta, outbox } from '@/db/schema';
 import type { NewOutboxItem } from '@/db/schema';
+import { getDeviceId } from '@/sync/peers';
 import { newId, nowIsoUtc, type OperationAction } from './base';
 
 /** Tipo del executor que recibe `db.transaction(callback)`. */
@@ -13,8 +14,6 @@ type Transaction = Parameters<Parameters<AppDatabase['transaction']>[0]>[0];
  * transacción fallaba despues.
  */
 export type OutboxExecutor = AppDatabase | Transaction;
-
-export const DEVICE_ID = 'primary-device';
 
 export type OutboxStatus = 'pending' | 'sending' | 'failed' | 'sent' | 'aborted';
 
@@ -35,7 +34,7 @@ async function nextSeq(executor: OutboxExecutor): Promise<number> {
   const rows = await executor
     .update(device_meta)
     .set({ last_seq: sql`${device_meta.last_seq} + 1`, updated_at: nowIsoUtc() })
-    .where(eq(device_meta.device_id, DEVICE_ID))
+    .where(eq(device_meta.device_id, getDeviceId()))
     .returning({ seq: device_meta.last_seq });
   return rows[0]?.seq ?? 0;
 }
@@ -44,6 +43,7 @@ function buildRow(seq: number, input: EnqueueInput, operationId: string, now: st
   return {
     id: newId(),
     operation_id: operationId,
+    origin_device_id: getDeviceId(),
     entity_type: input.entity_type,
     entity_id: input.entity_id,
     action: input.action,
@@ -82,7 +82,7 @@ export function enqueueOutboxSync(input: EnqueueInput, executor: OutboxExecutor)
   const rows = db
     .update(device_meta)
     .set({ last_seq: sql`${device_meta.last_seq} + 1`, updated_at: now })
-    .where(eq(device_meta.device_id, DEVICE_ID))
+    .where(eq(device_meta.device_id, getDeviceId()))
     .returning({ seq: device_meta.last_seq })
     .all();
   const seq = rows[0]?.seq ?? 0;

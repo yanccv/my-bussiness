@@ -61,7 +61,9 @@ Campos clave:
 - `version` (int)
 
 ## Outbox + Idempotencia
-Tabla `outbox` con: `id`, `operation_id` (UUIDv4, idempotente), `entity_type`, `entity_id`, `action` (create/update/delete), `payload` (json), `seq` (monotónico), `created_at`, `last_attempt_at`, `attempts`, `next_attempt_at`, `status` (pending/sending/failed/sent/aborted), `error`, `lease_owner`, `lease_until`.
+Tabla `outbox` con: `id`, `operation_id` (UUIDv4, idempotente), `origin_device_id` (id del dispositivo que produjo la operación; anti-eco), `entity_type`, `entity_id`, `action` (create/update/delete), `payload` (json), `seq` (monotónico), `created_at`, `last_attempt_at`, `attempts`, `next_attempt_at`, `status` (pending/sending/failed/sent/aborted), `error`, `lease_owner`, `lease_until`.
+
+`device_meta` guarda la identidad real del dispositivo: al arrancar, `ensureDevice` (`src/db/client.ts`) genera un `device_id` (UUID) por instalación y rota el centinela legacy `primary-device` conservando `last_seq` (ver `src/sync/deviceId.ts`).
 
 Política: backoff exponencial + jitter 10–20%, cap 5–10 min, máx 10–12 intentos, retry solo red disponible, evitar doble envío con lease.
 

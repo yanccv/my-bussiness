@@ -1,5 +1,6 @@
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
+import { LEGACY_DEVICE_ID } from '@/sync/deviceId';
 
 const nowUtc = () => sql`(datetime('now'))`;
 
@@ -202,6 +203,9 @@ export const promocion_items = sqliteTable('promocion_items', {
 export const outbox = sqliteTable('outbox', {
   id: text('id').primaryKey(),
   operation_id: text('operation_id').notNull(),
+  // Dispositivo que origino la operacion. `primary-device` backfill-ea las filas
+  // anteriores a la migracion (todas locales, no habia pares todavia).
+  origin_device_id: text('origin_device_id').notNull().default(LEGACY_DEVICE_ID),
   entity_type: text('entity_type').notNull(),
   entity_id: text('entity_id').notNull(),
   action: text('action').notNull(), // create/update/delete
@@ -215,6 +219,14 @@ export const outbox = sqliteTable('outbox', {
   error: text('error'),
   lease_owner: text('lease_owner'),
   lease_until: text('lease_until'),
+});
+
+export const applied_ops = sqliteTable('applied_ops', {
+  operation_id: text('operation_id').primaryKey(),
+  origin_device_id: text('origin_device_id').notNull(),
+  entity_type: text('entity_type').notNull(),
+  entity_id: text('entity_id').notNull(),
+  applied_at: text('applied_at').notNull().default(nowUtc()),
 });
 
 export const sync_meta = sqliteTable('sync_meta', {
@@ -246,6 +258,8 @@ export type Pago = typeof pagos.$inferSelect;
 export type NewPago = typeof pagos.$inferInsert;
 export type OutboxItem = typeof outbox.$inferSelect;
 export type NewOutboxItem = typeof outbox.$inferInsert;
+export type AppliedOp = typeof applied_ops.$inferSelect;
+export type NewAppliedOp = typeof applied_ops.$inferInsert;
 export type Promocion = typeof promociones.$inferSelect;
 export type NewPromocion = typeof promociones.$inferInsert;
 export type PromocionItem = typeof promocion_items.$inferSelect;

@@ -1,0 +1,1 @@
+ALTER TABLE `outbox` ADD `origin_device_id` text DEFAULT 'primary-device' NOT NULL;

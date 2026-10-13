@@ -254,6 +254,19 @@ export async function anularGasto(id: string): Promise<void> {
       .where(and(eq(gasto_lineas.gasto_id, id), isNull(gasto_lineas.deleted_at)))
       .run();
 
-    enqueueOutboxSync({ entity_type: 'gasto', entity_id: id, action: 'delete', payload: { id } }, tx);
+    enqueueOutboxSync(
+      {
+        entity_type: 'gasto',
+        entity_id: id,
+        action: 'delete',
+        payload: {
+          id,
+          tipo: actual.tipo,
+          producto_id: actual.productoId,
+          unidades: actual.unidades,
+        },
+      },
+      tx,
+    );
   });
 }

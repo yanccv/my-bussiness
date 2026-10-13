@@ -149,6 +149,20 @@ export async function anularReposicion(id: string): Promise<void> {
         .run();
     }
 
-    enqueueOutboxSync({ entity_type: 'reposicion', entity_id: id, action: 'delete', payload: { id } }, tx);
+    enqueueOutboxSync(
+      {
+        entity_type: 'reposicion',
+        entity_id: id,
+        action: 'delete',
+        payload: {
+          id,
+          lineas: aRevertir.map((l) => ({
+            producto_id: l.productoId,
+            cantidad: l.cantidad,
+          })),
+        },
+      },
+      tx,
+    );
   });
 }

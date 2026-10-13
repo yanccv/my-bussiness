@@ -76,4 +76,16 @@ export const migrations: Migration[] = [
       `ALTER TABLE \`productos\` ADD \`fabricado\` integer DEFAULT false NOT NULL;`,
     ],
   },
+  {
+    name: '0008_majestic_serpent_society',
+    statements: [
+      `ALTER TABLE \`outbox\` ADD \`origin_device_id\` text DEFAULT 'primary-device' NOT NULL;`,
+    ],
+  },
+  {
+    name: '0009_mushy_silver_fox',
+    statements: [
+      `CREATE TABLE \`applied_ops\` ( 	\`operation_id\` text PRIMARY KEY NOT NULL, 	\`origin_device_id\` text NOT NULL, 	\`entity_type\` text NOT NULL, 	\`entity_id\` text NOT NULL, 	\`applied_at\` text DEFAULT (datetime('now')) NOT NULL );`,
+    ],
+  },
 ];

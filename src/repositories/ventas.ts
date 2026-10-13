@@ -122,7 +122,7 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
 
       enqueueOutboxSync(
         {
-          entity_type: 'pagos',
+          entity_type: 'pago',
           entity_id: pagoId,
           action: 'create',
           payload: { id: pagoId, venta_id: id, cliente_id: input.clienteId, monto: abono },
@@ -275,6 +275,20 @@ export async function anularVenta(id: string): Promise<void> {
         .run();
     }
 
-    enqueueOutboxSync({ entity_type: 'venta', entity_id: id, action: 'delete', payload: { id } }, tx);
+    enqueueOutboxSync(
+      {
+        entity_type: 'venta',
+        entity_id: id,
+        action: 'delete',
+        payload: {
+          id,
+          lineas: aReponer.map((l) => ({
+            producto_id: l.productoId,
+            cantidad: l.cantidad,
+          })),
+        },
+      },
+      tx,
+    );
   });
 }
