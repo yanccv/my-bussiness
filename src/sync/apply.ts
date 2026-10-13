@@ -1,0 +1,128 @@
+import { newId, nowIsoUtc } from '@/repositories/base';
+import { marcarAplicada } from '@/repositories/syncApplied';
+import type { NewAppliedOp } from '@/db/schema';
+import { gastos, pagos, productos, reposicion_lineas, reposiciones, venta_lineas, ventas } from '@/db/schema';
+import type { OutboxOp } from './protocol';
+import type { SyncStore } from './store';
+import { deltaStockGastoDelete, deltaStockReposicion, deltaStockReposicionDelete, deltaStockVenta, deltaStockVentaDelete } from './applyStock';
+
+const CRITICAL = new Set(['venta', 'pago', 'gasto', 'reposicion']);
+
+export function isCriticalEntity(t: string): boolean {
+  return CRITICAL.has(t);
+}
+
+export function applyOp(op: OutboxOp, store: SyncStore) {
+  const at = nowIsoUtc();
+  const applied: NewAppliedOp[] = [];
+  const conflicts: any[] = [];
+
+  if (store.isApplied(op.operationId)) return { applied, conflicts };
+
+  if (isCriticalEntity(op.entityType)) {
+    if (store.hasPendingLocalOp(op.entityType, op.entityId)) {
+      conflicts.push({
+        entityType: op.entityType,
+        entityId: op.entityId,
+        reason: 'pending-local-change',
+        localUpdatedAt: null,
+        remoteUpdatedAt: null,
+        localPayload: null,
+        remotePayload: op.payload,
+      });
+      store.recordConflict(conflicts[0]);
+      return { applied, conflicts };
+    }
+  }
+
+  switch (op.entityType) {
+    case 'venta':
+      if (op.action === 'create') {
+        store.createVentaFromRemote(op.payload, at);
+        const lineas = (op.payload as any)?.lineas ?? [];
+        for (const [pid, d] of deltaStockVenta(lineas)) {
+          if (Math.abs(d) < 1e-9) continue;
+          store.updateProductoStock(pid, d, at);
+        }
+      } else if (op.action === 'delete') {
+        store.deleteVentaFromRemote(op.entityId, op.payload, at);
+        const lineas = (op.payload as any)?.lineas ?? [];
+        for (const [pid, d] of deltaStockVentaDelete(lineas)) {
+          if (Math.abs(d) < 1e-9) continue;
+          store.updateProductoStock(pid, d, at);
+        }
+      }
+      break;
+    case 'pago':
+      if (op.action === 'create') {
+        const p = op.payload as any;
+        const db = store.db;
+        db.insert(pagos)
+          .values({
+            id: p.id,
+            venta_id: p.venta_id,
+            cliente_id: p.cliente_id ?? null,
+            monto: p.monto ?? 0,
+            fecha_pago: at,
+            metodo: p.metodo ?? null,
+            notas: p.notas ?? null,
+            created_at: at,
+            updated_at: at,
+            deleted_at: null,
+            version: 1,
+          })
+          .onConflictDoUpdate({ target: pagos.id, set: { updated_at: at } })
+          .run();
+      }
+      break;
+    case 'gasto':
+      if (op.action === 'create') {
+        store.createGastoFromRemote(op.payload, at);
+      } else if (op.action === 'delete') {
+        store.deleteGastoFromRemote(op.entityId, op.payload, at);
+        for (const [pid, d] of deltaStockGastoDelete(op.payload)) {
+          if (Math.abs(d) < 1e-9) continue;
+          store.updateProductoStock(pid, d, at);
+        }
+      }
+      break;
+    case 'reposicion':
+      if (op.action === 'create') {
+        store.createReposicionFromRemote(op.payload, at);
+        const lineas = (op.payload as any)?.lineas ?? [];
+        for (const [pid, d] of deltaStockReposicion(lineas)) {
+          if (Math.abs(d) < 1e-9) continue;
+          store.updateProductoStock(pid, d, at);
+        }
+      } else if (op.action === 'delete') {
+        store.deleteReposicionFromRemote(op.entityId, op.payload, at);
+        const lineas = (op.payload as any)?.lineas ?? [];
+        for (const [pid, d] of deltaStockReposicionDelete(lineas)) {
+          if (Math.abs(d) < 1e-9) continue;
+          store.updateProductoStock(pid, d, at);
+        }
+      }
+      break;
+    default:
+      store.upsertGeneric(op.entityType, op.entityId, op.action, op.payload, at);
+      break;
+  }
+
+  const ap: NewAppliedOp = {
+    operation_id: op.operationId,
+    origin_device_id: op.originDeviceId,
+    entity_type: op.entityType,
+    entity_id: op.entityId,
+    applied_at: at,
+  };
+  applied.push(ap);
+  marcarAplicada({
+    operation_id: ap.operation_id,
+    origin_device_id: ap.origin_device_id,
+    entity_type: ap.entity_type,
+    entity_id: ap.entity_id,
+  });
+  store.markApplied(ap as any);
+
+  return { applied, conflicts };
+}

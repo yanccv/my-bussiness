@@ -37,7 +37,7 @@ export interface SyncStore {
   createReposicionFromRemote(payload: any, at: string): void;
   deleteReposicionFromRemote(id: string, payload: any, at: string): void;
   upsertGeneric(entityType: string, entityId: string, action: string, payload: any, at: string): void;
-  markApplied(op: AppliedOp): void;
+  markApplied(op?: AppliedOp): void;
   isApplied(operationId: string): boolean;
   recordConflict(conflict: SyncConflict): void;
   getAppliedThroughSeq(): number;

@@ -200,7 +200,7 @@ export function createMemoryStore(db: AppDatabase): SyncStore {
       }
     },
     upsertGeneric() {},
-    markApplied() {},
+    markApplied(op?: any) {},
     isApplied(opId: string) {
       return yaAplicada(opId) || applied.has(opId);
     },
