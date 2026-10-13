@@ -31,6 +31,7 @@ export class LanTransport implements SyncTransport {
   }
 
   async start(opts: TransportStartOptions): Promise<void> {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const tcp: any = require('react-native-tcp-socket');
     this.decoder = new FrameDecoder();
     this.frameHandlers.clear();
