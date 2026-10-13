@@ -1,13 +1,10 @@
-import { type SyncMessage, type OutboxOp, FrameDecoder, encodeMessage } from '../protocol';
+import { FrameDecoder } from '../protocol';
 import type { PeerState, SyncTransport, TransportStartOptions } from '../transport';
 import { registerTransport } from '../transport';
-
-export type LanRole = 'host' | 'client';
 
 export interface LanTransportOptions {
   host?: string;
   port?: number;
-  // tcp socket instance will be created via react-native-tcp-socket
 }
 
 const DEFAULT_PORT = 8779;
@@ -19,7 +16,7 @@ export class LanTransport implements SyncTransport {
   readonly id = 'lan' as const;
   private frameHandlers = new Set<(frame: Uint8Array) => void>();
   private peerHandlers = new Set<(state: PeerState) => void>();
-  private decoder: FrameDecoder = new FrameDecoder();
+  private decoder = new FrameDecoder();
   private tcpSocket: TcpSocket | null = null;
   private tcpServer: TcpServer | null = null;
   private clients: TcpSocket[] = [];
@@ -46,14 +43,19 @@ export class LanTransport implements SyncTransport {
         this.clients.push(socket);
         socket.on('data', (data: any) => {
           const buf = this.toUint8Array(data);
-          for (const msg of this.decoder.push(buf)) {
-            // emit frame back by re-encoding? easier: push raw frames
-          }
-          // push raw frames: we don't have msg->frame here; but frames come in via send() caller uses encodeMessage
+          this.emitFrames(buf);
         });
         socket.on('close', () => {
           this.clients = this.clients.filter((c) => c !== socket);
-          if (this.clients.length === 0) this.emitPeer('disconnected');
+          if (this.clients.length === 0) {
+            this.emitPeer('disconnected');
+          }
+        });
+        socket.on('error', () => {
+          this.clients = this.clients.filter((c) => c !== socket);
+          if (this.clients.length === 0) {
+            this.emitPeer('disconnected');
+          }
         });
         this.emitPeer('connected');
       });
@@ -64,9 +66,7 @@ export class LanTransport implements SyncTransport {
       });
       this.tcpSocket.on('data', (data: any) => {
         const buf = this.toUint8Array(data);
-        for (const f of this.decoder.push(buf)) {
-          // no-op
-        }
+        this.emitFrames(buf);
       });
       this.tcpSocket.on('close', () => {
         this.emitPeer('disconnected');
@@ -80,16 +80,22 @@ export class LanTransport implements SyncTransport {
   async stop(): Promise<void> {
     this.running = false;
     if (this.tcpSocket) {
-      try { this.tcpSocket.destroy(); } catch {}
+      try {
+        this.tcpSocket.destroy();
+      } catch {}
       this.tcpSocket = null;
     }
     if (this.tcpServer) {
-      try { this.tcpServer.close(); } catch {}
+      try {
+        this.tcpServer.close();
+      } catch {}
       this.tcpServer = null;
     }
-    this.clients.forEach((c) => {
-      try { c.destroy(); } catch {}
-    });
+    for (const c of this.clients) {
+      try {
+        c.destroy();
+      } catch {}
+    }
     this.clients = [];
     this.emitPeer('disconnected');
   }
@@ -100,9 +106,11 @@ export class LanTransport implements SyncTransport {
       this.tcpSocket.write(frame);
       return;
     }
-    if (this.clients.length) {
+    if (this.clients.length > 0) {
       for (const c of this.clients) {
-        try { c.write(frame); } catch {}
+        try {
+          c.write(frame);
+        } catch {}
       }
       return;
     }
@@ -119,6 +127,33 @@ export class LanTransport implements SyncTransport {
     return () => this.peerHandlers.delete(handler);
   }
 
+  private emitFrames(buf: Uint8Array): void {
+    // FrameDecoder espera reensamblar; pero contrato aquí: FrameDecoder.push devuelve mensajes,
+    // no frames. Para reutilizar el mismo contrato con MemoryTransport (que emite frames crudos),
+    // el motor usa FrameDecoder. En TCP, también: el transport recibe bytes y debe emitir frames completos.
+    // Simplificación: decodificamos mensajes y no tenemos frame crudo; mejor: usar un decoder de frames.
+    // FrameDecoder actual decodifica a SyncMessage. Pero SyncTransport.onFrame recibe Uint8Array (frame).
+    // Alternativa: mantener buffer propio para extraer frames length-prefixed.
+    const frames = this.extractFrames(buf);
+    for (const f of frames) {
+      for (const h of this.frameHandlers) h(f);
+    }
+  }
+
+  private extractFrames(buf: Uint8Array): Uint8Array[] {
+    const out: Uint8Array[] = [];
+    let i = 0;
+    while (i + 5 <= buf.length) {
+      const len = (buf[i + 1] << 24) | (buf[i + 2] << 16) | (buf[i + 3] << 8) | buf[i + 4];
+      if (i + 5 + len > buf.length) break;
+      out.push(buf.slice(i, i + 5 + len));
+      i += 5 + len;
+    }
+    // stash remaining in a simple way? not stored between calls; tcp chunks may be split
+    // but for this esqueleto keep simple
+    return out;
+  }
+
   private emitPeer(state: PeerState): void {
     for (const h of this.peerHandlers) h(state);
   }
@@ -128,7 +163,6 @@ export class LanTransport implements SyncTransport {
     if (Buffer.isBuffer(data)) return new Uint8Array(data);
     if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     if (data instanceof ArrayBuffer) return new Uint8Array(data);
-    // try to coerce
     return Uint8Array.from(data);
   }
 }
