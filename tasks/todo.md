@@ -205,7 +205,7 @@
 
 ### Fase 3 — Bluetooth Classic
 
-- [ ] T039: Validar Bluetooth Classic en Expo 57/RN 0.86
+- [x] T039: Validar Bluetooth Classic en Expo 57/RN 0.86
   - Acceptance: dev build con `react-native-bluetooth-classic` + `with-rn-bluetooth-classic` compila y expone accept/connect; permisos y plugin documentados
   - Verify: build de desarrollo + prueba de conexión RFCOMM entre 2 dispositivos (Ask first por dependencia nativa/permisos)
   - Files: app.json, package.json, SPEC-sync.md
