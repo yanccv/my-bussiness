@@ -1,10 +1,10 @@
-export { cursorKey, parseCursor };
 import { eq } from 'drizzle-orm';
 import { getDb } from '@/db/client';
 import type { AppDatabase } from '@/db/client';
 import { device_meta, sync_meta } from '@/db/schema';
 import { newId, nowIsoUtc } from '@/repositories/base';
 import { advanceCursor, cursorKey, parseCursor } from './cursor';
+export { cursorKey, parseCursor };
 
 
 /** Dispositivo que origino esta instalacion (identidad estable para el sync). */

@@ -3,9 +3,8 @@ import type { AppDatabase } from '@/db/client';
 import { gastos, productos, reposicion_lineas, reposiciones, sync_meta, venta_lineas, ventas } from '@/db/schema';
 import { newId, nowIsoUtc } from '@/repositories/base';
 import { yaAplicada } from '@/repositories/syncApplied';
-import { cursorKey, getCursor as getPeerCursor, parseCursor, setCursor as setPeerCursor } from './peers';
+import { cursorKey, getCursor as getPeerCursor, parseCursor, setCursor as setPeerCursor , getDeviceId } from './peers';
 import type { SyncStore } from './store';
-import { getDeviceId } from './peers';
 
 export function createMemoryStore(db: AppDatabase): SyncStore {
   const applied = new Set<string>();
