@@ -8,6 +8,7 @@ export interface LanTransportOptions {
 }
 
 const DEFAULT_PORT = 8779;
+const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 type TcpSocket = any;
 type TcpServer = any;
@@ -22,6 +23,7 @@ export class LanTransport implements SyncTransport {
   private clients: TcpSocket[] = [];
   private running = false;
   private options: Required<LanTransportOptions>;
+  private pendingBuf = new Uint8Array(0);
 
   constructor(options: LanTransportOptions = {}) {
     this.options = {
@@ -34,10 +36,9 @@ export class LanTransport implements SyncTransport {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const tcp: any = require('react-native-tcp-socket');
     this.decoder = new FrameDecoder();
-    // El motor registra onFrame/onPeer ANTES de start(): no limpiar los sets,
-    // o los handlers del engine se borran en cada inicio.
     this.clients = [];
     this.running = true;
+    this.pendingBuf = new Uint8Array(0);
 
     if (opts.role === 'host') {
       this.tcpServer = tcp.createServer((socket: TcpSocket) => {
@@ -98,6 +99,7 @@ export class LanTransport implements SyncTransport {
       } catch {}
     }
     this.clients = [];
+    this.pendingBuf = new Uint8Array(0);
     this.emitPeer('disconnected');
   }
 
@@ -129,30 +131,29 @@ export class LanTransport implements SyncTransport {
   }
 
   private emitFrames(buf: Uint8Array): void {
-    // FrameDecoder espera reensamblar; pero contrato aquí: FrameDecoder.push devuelve mensajes,
-    // no frames. Para reutilizar el mismo contrato con MemoryTransport (que emite frames crudos),
-    // el motor usa FrameDecoder. En TCP, también: el transport recibe bytes y debe emitir frames completos.
-    // Simplificación: decodificamos mensajes y no tenemos frame crudo; mejor: usar un decoder de frames.
-    // FrameDecoder actual decodifica a SyncMessage. Pero SyncTransport.onFrame recibe Uint8Array (frame).
-    // Alternativa: mantener buffer propio para extraer frames length-prefixed.
-    const frames = this.extractFrames(buf);
-    for (const f of frames) {
+    const merged = this.concat(this.pendingBuf, buf);
+    const data = merged;
+    const out: Uint8Array[] = [];
+    let i = 0;
+    while (i + 5 <= data.length) {
+      const len = (data[i + 1] << 24) | (data[i + 2] << 16) | (data[i + 3] << 8) | data[i + 4];
+      if (len > MAX_FRAME_BYTES) break;
+      if (i + 5 + len > data.length) break;
+      out.push(data.slice(i, i + 5 + len));
+      i += 5 + len;
+    }
+    this.pendingBuf = data.slice(i);
+    for (const f of out) {
       for (const h of this.frameHandlers) h(f);
     }
   }
 
-  private extractFrames(buf: Uint8Array): Uint8Array[] {
-    const out: Uint8Array[] = [];
-    let i = 0;
-    while (i + 5 <= buf.length) {
-      const len = (buf[i + 1] << 24) | (buf[i + 2] << 16) | (buf[i + 3] << 8) | buf[i + 4];
-      if (i + 5 + len > buf.length) break;
-      out.push(buf.slice(i, i + 5 + len));
-      i += 5 + len;
-    }
-    // stash remaining in a simple way? not stored between calls; tcp chunks may be split
-    // but for this esqueleto keep simple
-    return out;
+  private concat(a: Uint8Array, b: Uint8Array): Uint8Array {
+    if (a.length === 0) return b;
+    const merged = new Uint8Array(a.length + b.length);
+    merged.set(a, 0);
+    merged.set(b, a.length);
+    return merged;
   }
 
   private emitPeer(state: PeerState): void {
