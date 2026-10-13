@@ -3,7 +3,7 @@ import type { AppDatabase } from '@/db/client';
 import { productos } from '@/db/schema';
 import { nowIsoUtc } from '@/repositories/base';
 
-export function deltaStockVenta(lineas: Array<{ producto_id: string; cantidad: number }>): Map<string, number> {
+export function deltaStockVenta(lineas: { producto_id: string; cantidad: number }[]): Map<string, number> {
   const m = new Map<string, number>();
   for (const l of lineas) {
     if (!l.producto_id || !l.cantidad) continue;
@@ -12,7 +12,7 @@ export function deltaStockVenta(lineas: Array<{ producto_id: string; cantidad: n
   return m;
 }
 
-export function deltaStockReposicion(lineas: Array<{ producto_id: string; cantidad: number }>): Map<string, number> {
+export function deltaStockReposicion(lineas: { producto_id: string; cantidad: number }[]): Map<string, number> {
   const m = new Map<string, number>();
   for (const l of lineas) {
     if (!l.producto_id || !l.cantidad) continue;
@@ -29,7 +29,7 @@ export function deltaStockGastoDelete(payload: any): Map<string, number> {
   return m;
 }
 
-export function deltaStockVentaDelete(lineas: Array<{ producto_id: string; cantidad: number }>): Map<string, number> {
+export function deltaStockVentaDelete(lineas: { producto_id: string; cantidad: number }[]): Map<string, number> {
   const m = new Map<string, number>();
   for (const l of lineas) {
     if (!l.producto_id || !l.cantidad) continue;
@@ -38,7 +38,7 @@ export function deltaStockVentaDelete(lineas: Array<{ producto_id: string; canti
   return m;
 }
 
-export function deltaStockReposicionDelete(lineas: Array<{ producto_id: string; cantidad: number }>): Map<string, number> {
+export function deltaStockReposicionDelete(lineas: { producto_id: string; cantidad: number }[]): Map<string, number> {
   const m = new Map<string, number>();
   for (const l of lineas) {
     if (!l.producto_id || !l.cantidad) continue;
