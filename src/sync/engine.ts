@@ -1,4 +1,5 @@
-import type { OutboxOp, SyncMessage , AckMessage, FrameDecoder, HelloAckMessage, HelloMessage, OpsMessage, PROTOCOL_VERSION, PullMessage, encodeMessage, isProtocolCompatible, type HelloMessage as HelloT, type HelloAckMessage as HelloAckT, type PullMessage as PullT, type OpsMessage as OpsT, type AckMessage as AckT } from './protocol';
+import type { OutboxOp, SyncMessage, AckMessage as AckT, HelloAckMessage as HelloAckT, HelloMessage as HelloT, OpsMessage as OpsT, PullMessage as PullT } from './protocol';
+import { AckMessage, FrameDecoder, HelloAckMessage, HelloMessage, OpsMessage, PROTOCOL_VERSION, PullMessage, encodeMessage, isProtocolCompatible } from './protocol';
 import { opsParaEnviar } from './oplog';
 import { getDeviceId } from './peers';
 import { applyOp } from './apply';
