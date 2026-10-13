@@ -9,6 +9,12 @@ const ACCESOS = [
     icono: 'package-variant-plus' as const,
     ruta: '/ajustes/reposicion',
   },
+  {
+    titulo: 'Sincronización',
+    descripcion: 'Sincronizar con otro dispositivo (LAN/Bluetooth)',
+    icono: 'sync' as const,
+    ruta: '/ajustes/sincronizacion',
+  },
 ];
 
 export default function AjustesIndex() {
