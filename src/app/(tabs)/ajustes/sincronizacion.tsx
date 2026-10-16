@@ -1,11 +1,16 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as Network from 'expo-network';
 import { getDeviceId } from '@/sync/peers';
 import { getDbStatus } from '@/db/client';
-import { sincronizarAhora } from '@/sync/service';
+import { forzarResincronizacion, sincronizarAhora } from '@/sync/service';
 import { useSyncStore } from '@/sync/state/syncStore';
 import type { TransportId } from '@/sync/transport';
 import { ConflictList } from '@/components/sync/ConflictList';
+import { QrEsperaModal } from '@/components/sync/QrEsperaModal';
+import { EscanearQrModal } from '@/components/sync/EscanearQrModal';
+import { crearPayloadQr, parsearPayloadQr } from '@/lib/syncQr';
+import { listarEmparejados, type DispositivoEmparejado } from '@/sync/transports/bluetoothClassic';
 
 const TRANSPORTES: { id: TransportId; titulo: string; descripcion: string }[] = [
   { id: 'lan', titulo: 'LAN', descripcion: 'Misma red Wi-Fi (TCP)' },
@@ -24,33 +29,142 @@ export default function SincronizacionScreen() {
   const [role, setRole] = useState<'host' | 'client'>('host');
   const [host, setHost] = useState('');
   const [port, setPort] = useState(DEFAULT_PORT);
+  const [myIp, setMyIp] = useState<string>('');
+  const [ipCargando, setIpCargando] = useState(true);
+  const [modalQr, setModalQr] = useState(false);
+  const [modalEscanear, setModalEscanear] = useState(false);
+  const [btDispositivos, setBtDispositivos] = useState<DispositivoEmparejado[]>([]);
+  const [btAddress, setBtAddress] = useState('');
+  const [btConsultado, setBtConsultado] = useState(false);
+  const [btError, setBtError] = useState('');
+  const networkState = Network.useNetworkState();
+
+  const pedirIp = useCallback(async (): Promise<string> => {
+    try {
+      const ip = await Network.getIpAddressAsync();
+      return ip && ip !== '0.0.0.0' ? ip : '';
+    } catch {
+      return '';
+    }
+  }, []);
+
+  useEffect(() => {
+    let vivo = true;
+    void pedirIp().then((ip) => {
+      if (!vivo) return;
+      setMyIp(ip);
+      setIpCargando(false);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [pedirIp]);
+
+  useEffect(() => {
+    if (!networkState.isConnected) return;
+    let vivo = true;
+    void pedirIp().then((ip) => {
+      if (vivo) setMyIp(ip);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [networkState.isConnected, networkState.type, pedirIp]);
+
+  const cargarBt = useCallback(() => {
+    listarEmparejados()
+      .then((dispositivos) => {
+        setBtDispositivos(dispositivos);
+        setBtError('');
+        setBtConsultado(true);
+      })
+      .catch((e) => {
+        setBtDispositivos([]);
+        setBtError(e instanceof Error ? e.message : String(e));
+        setBtConsultado(true);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (transportId !== 'bluetooth-classic' || role !== 'client') return;
+    cargarBt();
+  }, [transportId, role, cargarBt]);
 
   const dbReady = getDbStatus().ready;
   const deviceId = dbReady ? getDeviceId() : '';
 
   const busy = status === 'connecting' || status === 'syncing';
 
-  async function sincronizar() {
+  async function sincronizar(destino?: { host: string; port: number }) {
     if (!dbReady) {
       Alert.alert('Sin base de datos', 'La base de datos no está inicializada.');
       return;
     }
-    if (transportId === 'lan') {
-      if (role === 'client' && !host.trim()) {
-        Alert.alert('Falta el destino', 'Ingresá la IP del dispositivo anfitrión.');
+    const esHost = role === 'host';
+    const esBt = transportId === 'bluetooth-classic';
+    const hostFinal = destino?.host ?? host.trim();
+    const portFinal = destino?.port ?? (Number(port) || undefined);
+    if (transportId === 'lan' && !esHost && !hostFinal) {
+      Alert.alert('Falta el destino', 'Ingresá la IP del dispositivo anfitrión o escaneá su código QR.');
+      return;
+    }
+    if (esBt && !esHost && !btAddress) {
+      Alert.alert('Falta el destino', 'Elegí un dispositivo emparejado de la lista.');
+      return;
+    }
+    if (transportId === 'lan' && esHost) {
+      if (!myIp) {
+        Alert.alert('Sin Wi-Fi', 'Conectate a la red Wi-Fi y volvé a intentar.');
         return;
       }
+      setModalQr(true);
     }
     try {
       await sincronizarAhora({
         transportId,
-        transportOptions: transportId === 'lan' ? { host: role === 'host' ? '0.0.0.0' : host.trim(), port: Number(port) || undefined } : undefined,
+        transportOptions: esBt
+          ? { address: btAddress }
+          : transportId === 'lan'
+            ? { host: esHost ? '0.0.0.0' : hostFinal, port: portFinal }
+            : undefined,
         role,
       });
     } catch (e) {
       // El error ya quedó en el store (status 'error').
       Alert.alert('Sincronización fallida', e instanceof Error ? e.message : String(e));
+    } finally {
+      setModalQr(false);
     }
+  }
+
+  function alEscanear(texto: string) {
+    const payload = parsearPayloadQr(texto);
+    if (!payload) {
+      Alert.alert('Código no válido', 'No pudimos leer el código del anfitrión. Probá de nuevo o ingresá la IP manualmente.');
+      return;
+    }
+    setModalEscanear(false);
+    setHost(payload.h);
+    setPort(String(payload.p));
+    void sincronizar({ host: payload.h, port: payload.p });
+  }
+
+  function resincronizarCompleta() {
+    Alert.alert(
+      'Forzar resincronización',
+      'Se borra el progreso con cada dispositivo y la próxima sincronización reenvía todo (lo ya aplicado no se duplica). ¿Continuar?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Continuar',
+          style: 'destructive',
+          onPress: () => {
+            const borrados = forzarResincronizacion();
+            Alert.alert('Listo', `Se reiniciaron ${borrados} cursores. Volvé a sincronizar.`);
+          },
+        },
+      ],
+    );
   }
 
   return (
@@ -76,7 +190,7 @@ export default function SincronizacionScreen() {
         })}
       </View>
 
-      {transportId === 'lan' && (
+      {(transportId === 'lan' || transportId === 'bluetooth-classic') && (
         <>
           <Text style={styles.encabezado}>Rol</Text>
           <View style={styles.segmentos}>
@@ -89,20 +203,99 @@ export default function SincronizacionScreen() {
               <Text style={styles.segmentoDesc}>Conectarse a un anfitrión</Text>
             </Pressable>
           </View>
+        </>
+      )}
 
+      {transportId === 'bluetooth-classic' && (
+        <View style={styles.campos}>
+          {role === 'client' ? (
+            <>
+              <Text style={styles.label}>Dispositivo emparejado</Text>
+              {btDispositivos.length > 0 ? (
+                btDispositivos.map((d) => (
+                  <Pressable
+                    key={d.address}
+                    style={[styles.dispositivo, btAddress === d.address && styles.dispositivoActivo]}
+                    onPress={() => setBtAddress(d.address)}
+                    disabled={busy}
+                  >
+                    <Text style={styles.dispositivoNombre}>{d.name}</Text>
+                    <Text style={styles.dispositivoDireccion}>{d.address}</Text>
+                  </Pressable>
+                ))
+              ) : (
+                <Text style={styles.nota}>
+                  {btConsultado
+                    ? 'No hay dispositivos emparejados. Emparejá los teléfonos desde Ajustes de Bluetooth.'
+                    : 'Buscando dispositivos emparejados…'}
+                </Text>
+              )}
+              <Pressable onPress={cargarBt} disabled={busy}>
+                <Text style={styles.enlace}>Actualizar lista</Text>
+              </Pressable>
+              {btError !== '' && <Text style={styles.error}>{btError}</Text>}
+            </>
+          ) : (
+            <Text style={styles.nota}>
+              El invitado debe elegir este teléfono entre sus dispositivos emparejados y tocar “Sincronizar”.
+            </Text>
+          )}
+        </View>
+      )}
+
+      {transportId === 'lan' && (
+        <>
           {role === 'client' && (
+            <>
+              <Pressable style={styles.botonEscanear} onPress={() => setModalEscanear(true)} disabled={busy}>
+                <Text style={styles.botonEscanearTexto}>Escanear QR del anfitrión</Text>
+              </Pressable>
+              <View style={styles.campos}>
+                <Text style={styles.label}>IP del anfitrión (alternativa manual)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={host}
+                  onChangeText={setHost}
+                  placeholder="192.168.1.10"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="numbers-and-punctuation"
+                  placeholderTextColor="#9ca3af"
+                />
+              </View>
+            </>
+          )}
+          {role === 'host' && (
             <View style={styles.campos}>
-              <Text style={styles.label}>IP del anfitrión</Text>
-              <TextInput
-                style={styles.input}
-                value={host}
-                onChangeText={setHost}
-                placeholder="192.168.1.10"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="numbers-and-punctuation"
-                placeholderTextColor="#9ca3af"
-              />
+              <Text style={styles.label}>Tu IP</Text>
+              {ipCargando ? (
+                <Text style={styles.nota}>Obteniendo IP…</Text>
+              ) : myIp ? (
+                <>
+                  <View style={styles.ipCaja}>
+                    <Text style={styles.ipTexto}>{myIp}</Text>
+                    <Pressable
+                      style={styles.ipBoton}
+                      onPress={() => {
+                        setIpCargando(true);
+                        void pedirIp().then((ip) => {
+                          setMyIp(ip);
+                          setIpCargando(false);
+                        });
+                      }}
+                      hitSlop={8}
+                    >
+                      <Text style={styles.ipBotonTexto}>Actualizar</Text>
+                    </Pressable>
+                  </View>
+                  <Text style={styles.nota}>Al tocar “Sincronizar” se muestra un QR para que el invitado lo escanee.</Text>
+                </>
+              ) : (
+                <Text style={styles.nota}>No se pudo obtener la IP. Conectate al Wi-Fi y tocá “Actualizar”.</Text>
+              )}
+              {networkState.isConnected && networkState.type !== Network.NetworkStateType.WIFI && (
+                <Text style={styles.aviso}>No estás conectado por Wi-Fi. La sincronización LAN necesita la misma red Wi-Fi.</Text>
+              )}
             </View>
           )}
           <View style={styles.campos}>
@@ -135,6 +328,10 @@ export default function SincronizacionScreen() {
       )}
       {lastError && <Text style={styles.error}>{lastError}</Text>}
 
+      <Pressable style={styles.botonSecundario} onPress={resincronizarCompleta} disabled={busy}>
+        <Text style={styles.botonSecundarioTexto}>Forzar resincronización completa</Text>
+      </Pressable>
+
       {Object.entries(peers).length > 0 && (
         <View style={styles.pares}>
           <Text style={styles.encabezado}>Pares</Text>
@@ -148,6 +345,9 @@ export default function SincronizacionScreen() {
       )}
 
       <ConflictList />
+
+      <QrEsperaModal visible={modalQr} valor={crearPayloadQr(myIp, Number(port) || 8779, deviceId)} onClose={() => setModalQr(false)} />
+      <EscanearQrModal visible={modalEscanear} onClose={() => setModalEscanear(false)} onLeido={alEscanear} />
     </ScrollView>
   );
 }
@@ -173,6 +373,43 @@ const styles = StyleSheet.create({
   segmentoDesc: { fontSize: 11, color: '#9ca3af', marginTop: 2 },
   campos: { gap: 4, marginTop: 4 },
   label: { fontSize: 13, fontWeight: '600', color: '#374151' },
+  nota: { fontSize: 13, color: '#6b7280' },
+  ipCaja: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: '#ffffff',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#d1d5db',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  ipTexto: { fontSize: 18, fontWeight: '700', color: '#111827' },
+  ipBoton: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#eef2ff' },
+  ipBotonTexto: { fontSize: 12, fontWeight: '600', color: '#4338ca' },
+  aviso: { fontSize: 12, color: '#b45309', marginTop: 2 },
+  botonEscanear: {
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 4,
+    backgroundColor: '#4338ca',
+  },
+  botonEscanearTexto: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
+  dispositivo: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#d1d5db',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#ffffff',
+  },
+  dispositivoActivo: { backgroundColor: '#eef2ff', borderColor: '#6366f1' },
+  dispositivoNombre: { fontSize: 15, fontWeight: '600', color: '#374151' },
+  dispositivoDireccion: { fontSize: 12, color: '#9ca3af', marginTop: 2 },
+  enlace: { fontSize: 13, fontWeight: '600', color: '#4338ca', marginTop: 4 },
   input: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: '#d1d5db',
@@ -193,6 +430,16 @@ const styles = StyleSheet.create({
   botonContenido: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   botonTexto: { fontSize: 16, fontWeight: '700' },
   botonTextoPrimario: { color: '#ffffff' },
+  botonSecundario: {
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    backgroundColor: '#ffffff',
+  },
+  botonSecundarioTexto: { fontSize: 14, fontWeight: '600', color: '#374151' },
   exito: { fontSize: 13, color: '#15803d' },
   error: { fontSize: 13, color: '#b91c1c' },
   pares: { gap: 6 },

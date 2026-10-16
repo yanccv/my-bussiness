@@ -8,7 +8,8 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.anonymous.mybusiness"
     },
     "android": {
       "adaptiveIcon": {
@@ -20,8 +21,14 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.anonymous.mybusiness",
       "permissions": [
-        "INTERNET",
-        "ACCESS_WIFI_STATE"
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.BLUETOOTH_SCAN",
+        "android.permission.BLUETOOTH_ADVERTISE"
       ]
     },
     "web": {
@@ -37,6 +44,14 @@
           "photosPermission": "Permite acceder a tus fotos para elegir una imagen de referencia del producto.",
           "cameraPermission": "Permite acceder a la cámara para tomar una foto de referencia del producto.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permite acceder a la cámara para escanear el código QR del anfitrión y sincronizar.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
         }
       ],
       "with-rn-bluetooth-classic"
