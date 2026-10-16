@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maxSeq, opsParaEnviar } from './oplog';
+import { maxSeq, opsParaEnviar, ordenarParaAplicar } from './oplog';
 import type { OutboxOp } from './protocol';
 
 function op(seq: number, originDeviceId: string, id = `op-${seq}`): OutboxOp {
@@ -12,6 +12,10 @@ function op(seq: number, originDeviceId: string, id = `op-${seq}`): OutboxOp {
     payload: { id: `p-${seq}` },
     seq,
   };
+}
+
+function conTipo(seq: number, entityType: OutboxOp['entityType']): OutboxOp {
+  return { ...op(seq, 'dev-a', `op-${entityType}-${seq}`), entityType };
 }
 
 describe('opsParaEnviar', () => {
@@ -46,5 +50,27 @@ describe('maxSeq', () => {
   it('devuelve el mayor seq o 0 si esta vacio', () => {
     expect(maxSeq([])).toBe(0);
     expect(maxSeq([op(1, 'a'), op(5, 'b'), op(3, 'c')])).toBe(5);
+  });
+});
+
+describe('ordenarParaAplicar', () => {
+  it('aplica los pagos al final (su venta debe existir antes por la FK)', () => {
+    const ops = [conTipo(4, 'pago'), conTipo(5, 'venta'), conTipo(1, 'cliente')];
+
+    expect(ordenarParaAplicar(ops).map((o) => o.entityType)).toEqual(['cliente', 'venta', 'pago']);
+  });
+
+  it('mantiene el orden por seq entre las ops que no son pago', () => {
+    const ops = [conTipo(3, 'producto'), conTipo(1, 'cliente'), conTipo(2, 'venta')];
+
+    expect(ordenarParaAplicar(ops).map((o) => o.seq)).toEqual([1, 2, 3]);
+  });
+
+  it('no muta el arreglo de entrada', () => {
+    const ops = [conTipo(1, 'pago'), conTipo(2, 'venta')];
+    const copia = [...ops];
+
+    ordenarParaAplicar(ops);
+    expect(ops).toEqual(copia);
   });
 });

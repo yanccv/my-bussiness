@@ -4,7 +4,7 @@ import type { NewAppliedOp } from '@/db/schema';
 import { pagos } from '@/db/schema';
 import type { OutboxOp } from './protocol';
 import type { SyncStore } from './store';
-import { deltaStockGastoDelete, deltaStockReposicion, deltaStockReposicionDelete, deltaStockVenta, deltaStockVentaDelete } from './applyStock';
+import { deltaStockGasto, deltaStockGastoDelete, deltaStockReposicion, deltaStockReposicionDelete, deltaStockVenta, deltaStockVentaDelete } from './applyStock';
 
 const CRITICAL = new Set(['venta', 'pago', 'gasto', 'reposicion']);
 
@@ -57,6 +57,10 @@ export function applyEntityOp(op: OutboxOp, store: SyncStore, at: string): void 
     case 'gasto':
       if (op.action === 'create') {
         store.createGastoFromRemote(op.payload, at);
+        for (const [pid, d] of deltaStockGasto(op.payload)) {
+          if (Math.abs(d) < 1e-9) continue;
+          store.updateProductoStock(pid, d, at);
+        }
       } else if (op.action === 'delete') {
         store.deleteGastoFromRemote(op.entityId, op.payload, at);
         for (const [pid, d] of deltaStockGastoDelete(op.payload)) {

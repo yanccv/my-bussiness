@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deltaStockGastoDelete, deltaStockReposicion, deltaStockReposicionDelete, deltaStockVenta, deltaStockVentaDelete } from './applyStock';
+import { deltaStockGasto, deltaStockGastoDelete, deltaStockReposicion, deltaStockReposicionDelete, deltaStockVenta, deltaStockVentaDelete } from './applyStock';
 
 describe('applyStock deltas', () => {
   it('venta resta stock por línea', () => {
@@ -21,6 +21,16 @@ describe('applyStock deltas', () => {
   it('anular reposición resta stock', () => {
     const m = deltaStockReposicionDelete([{ producto_id: 'p1', cantidad: 2 }]);
     expect(m.get('p1')).toBe(-2);
+  });
+
+  it('compra de producto suma unidades al stock', () => {
+    const m = deltaStockGasto({ tipo: 'producto', producto_id: 'p1', unidades: 4 });
+    expect(m.get('p1')).toBe(4);
+  });
+
+  it('compra de materia prima no toca stock', () => {
+    const m = deltaStockGasto({ tipo: 'materia_prima', unidades: 4 });
+    expect(m.size).toBe(0);
   });
 
   it('anular gasto producto resta unidades del stock', () => {

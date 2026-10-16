@@ -1,8 +1,9 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { AppDatabase } from '@/db/client';
-import { areas_venta, cliente_area_venta, cliente_slot_productos, clientes, gasto_lineas, gastos, outbox, productos, promociones, reposicion_lineas, reposiciones, sync_meta, venta_lineas, ventas } from '@/db/schema';
+import { areas_venta, cliente_area_venta, cliente_slot_productos, clientes, gasto_lineas, gastos, outbox, productos, promocion_items, promociones, reposicion_lineas, reposiciones, sync_meta, venta_lineas, ventas } from '@/db/schema';
 import { newId, nowIsoUtc } from '@/repositories/base';
 import { yaAplicada } from '@/repositories/syncApplied';
+import { guardarImagenDesdeBase64 } from '@/lib/productoImagen';
 import { getCursor as getPeerCursor, parseCursor, setCursor as setPeerCursor } from './peers';
 import type { SyncStore } from './store';
 
@@ -96,10 +97,6 @@ export function createDbStore(db: AppDatabase): SyncStore {
               version: 1,
             })
             .run();
-          db.update(productos)
-            .set({ stock: sql`${productos.stock} - ${l.cantidad}`, updated_at: at })
-            .where(eq(productos.id, l.producto_id))
-            .run();
         }
       }
     },
@@ -108,14 +105,6 @@ export function createDbStore(db: AppDatabase): SyncStore {
         .set({ estado: 'anulada', saldo: 0, updated_at: at, version: sql`${ventas.version} + 1`, deleted_at: at })
         .where(eq(ventas.id, id))
         .run();
-      const lineas = payload?.lineas ?? [];
-      for (const l of lineas) {
-        if (!l.producto_id || !l.cantidad) continue;
-        db.update(productos)
-          .set({ stock: sql`${productos.stock} + ${l.cantidad}`, updated_at: at })
-          .where(eq(productos.id, l.producto_id))
-          .run();
-      }
     },
     getGasto(id: string) {
       const row = db.select().from(gastos).where(eq(gastos.id, id)).get() as any;
@@ -170,12 +159,6 @@ export function createDbStore(db: AppDatabase): SyncStore {
         .set({ deleted_at: at, updated_at: at, version: sql`${gastos.version} + 1` })
         .where(eq(gastos.id, id))
         .run();
-      if (payload?.tipo === 'producto' && payload.producto_id && payload.unidades) {
-        db.update(productos)
-          .set({ stock: sql`${productos.stock} - ${payload.unidades}`, updated_at: at })
-          .where(eq(productos.id, payload.producto_id))
-          .run();
-      }
     },
     getReposicion(id: string) {
       const row = db.select().from(reposiciones).where(eq(reposiciones.id, id)).get() as any;
@@ -210,10 +193,6 @@ export function createDbStore(db: AppDatabase): SyncStore {
               version: 1,
             })
             .run();
-          db.update(productos)
-            .set({ stock: sql`${productos.stock} + ${l.cantidad}`, updated_at: at })
-            .where(eq(productos.id, l.producto_id))
-            .run();
         }
       }
     },
@@ -226,14 +205,6 @@ export function createDbStore(db: AppDatabase): SyncStore {
         .set({ deleted_at: at, updated_at: at, version: sql`${reposicion_lineas.version} + 1` })
         .where(eq(reposicion_lineas.reposicion_id, id))
         .run();
-      const lineas = payload?.lineas ?? [];
-      for (const l of lineas) {
-        if (!l.producto_id || !l.cantidad) continue;
-        db.update(productos)
-          .set({ stock: sql`${productos.stock} - ${l.cantidad}`, updated_at: at })
-          .where(eq(productos.id, l.producto_id))
-          .run();
-      }
     },
     upsertGeneric(entityType: string, entityId: string, action: string, payload: any, at: string) {
       const cols = GENERIC_COLUMNS[entityType];
@@ -267,11 +238,20 @@ export function createDbStore(db: AppDatabase): SyncStore {
             .run();
           return;
         }
+        // `imagen_uri` del payload apunta a la ruta del OTRO dispositivo: nunca
+        // sirve aca. Si viene la imagen embebida, se escribe localmente; si no,
+        // se conserva la que ya tuviera el producto en este dispositivo.
+        const valores = { ...values };
+        delete valores.imagen_uri;
+        if (typeof payload?.imagen_base64 === 'string' && payload.imagen_base64.length > 0) {
+          const local = guardarImagenDesdeBase64(payload.imagen_base64);
+          if (local) valores.imagen_uri = local;
+        }
         db.insert(productos)
-          .values({ ...values, id: entityId, activo: true, stock: 0, created_at: at, updated_at: at, deleted_at: null, version: 1 } as any)
+          .values({ ...valores, id: entityId, activo: true, stock: Number(payload?.stock) || 0, created_at: at, updated_at: at, deleted_at: null, version: 1 } as any)
           .onConflictDoUpdate({
             target: productos.id,
-            set: { ...values, activo: true, updated_at: at, deleted_at: null, version: sql`${productos.version} + 1` },
+            set: { ...valores, activo: true, updated_at: at, deleted_at: null, version: sql`${productos.version} + 1` },
           })
           .run();
         return;
@@ -311,6 +291,27 @@ export function createDbStore(db: AppDatabase): SyncStore {
             set: { ...values, activa: payload?.activa ?? true, updated_at: at, deleted_at: null, version: sql`${promociones.version} + 1` },
           })
           .run();
+        // Los items viajan embebidos en el payload (`items: [{productoId, cantidad}]`).
+        // Solo se reescriben si vienen: un update parcial (p.ej. activar/desactivar)
+        // no trae `items` y no debe borrarlos.
+        if (Array.isArray(payload?.items)) {
+          db.delete(promocion_items).where(eq(promocion_items.promocion_id, entityId)).run();
+          payload.items.forEach((item: any, index: number) => {
+            if (!item?.productoId || !item?.cantidad) return;
+            db.insert(promocion_items)
+              .values({
+                id: newId(),
+                promocion_id: entityId,
+                producto_id: item.productoId,
+                cantidad: item.cantidad,
+                orden: index,
+                created_at: at,
+                updated_at: at,
+                deleted_at: null,
+              })
+              .run();
+          });
+        }
         return;
       }
 

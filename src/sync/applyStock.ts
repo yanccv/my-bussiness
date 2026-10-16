@@ -21,6 +21,14 @@ export function deltaStockReposicion(lineas: { producto_id: string; cantidad: nu
   return m;
 }
 
+export function deltaStockGasto(payload: any): Map<string, number> {
+  const m = new Map<string, number>();
+  if (payload?.tipo === 'producto' && payload.producto_id && payload.unidades) {
+    m.set(payload.producto_id, (m.get(payload.producto_id) ?? 0) + payload.unidades);
+  }
+  return m;
+}
+
 export function deltaStockGastoDelete(payload: any): Map<string, number> {
   const m = new Map<string, number>();
   if (payload?.tipo === 'producto' && payload.producto_id && payload.unidades) {

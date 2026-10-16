@@ -103,6 +103,33 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
         .run();
     }
 
+    // La venta se encola ANTES que su pago: el receptor aplica las ops en orden
+    // de seq y `pagos.venta_id` tiene FK a `ventas`, asi que el pago debe llegar
+    // despues de la venta o el lote entero falla.
+    enqueueOutboxSync(
+      {
+        entity_type: 'venta',
+        entity_id: id,
+        action: 'create',
+        payload: {
+          id,
+          cliente_id: input.clienteId,
+          area_venta_id: areaId,
+          tipo: input.tipo,
+          total,
+          saldo,
+          abono_inicial: abono,
+          lineas: input.lineas.map((l) => ({
+            producto_id: l.productoId,
+            cantidad: l.cantidad,
+            precio_unitario: l.precioUnitario,
+            subtotal: l.subtotal,
+          })),
+        },
+      },
+      tx,
+    );
+
     if (pagoId) {
       tx.insert(pagos)
         .values({
@@ -130,30 +157,6 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
         tx,
       );
     }
-
-    enqueueOutboxSync(
-      {
-        entity_type: 'venta',
-        entity_id: id,
-        action: 'create',
-        payload: {
-          id,
-          cliente_id: input.clienteId,
-          area_venta_id: areaId,
-          tipo: input.tipo,
-          total,
-          saldo,
-          abono_inicial: abono,
-          lineas: input.lineas.map((l) => ({
-            producto_id: l.productoId,
-            cantidad: l.cantidad,
-            precio_unitario: l.precioUnitario,
-            subtotal: l.subtotal,
-          })),
-        },
-      },
-      tx,
-    );
   });
 
   return id;
