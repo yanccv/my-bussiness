@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Network from 'expo-network';
 import { getDeviceId } from '@/sync/peers';
@@ -10,7 +10,16 @@ import { ConflictList } from '@/components/sync/ConflictList';
 import { QrEsperaModal } from '@/components/sync/QrEsperaModal';
 import { EscanearQrModal } from '@/components/sync/EscanearQrModal';
 import { crearPayloadQr, parsearPayloadQr } from '@/lib/syncQr';
-import { listarEmparejados, type DispositivoEmparejado } from '@/sync/transports/bluetoothClassic';
+import {
+  iniciarBusquedaCercanos,
+  listarEmparejados,
+  obtenerInfoBluetooth,
+  volverseVisible,
+  type BusquedaCercanos,
+  type DispositivoCercano,
+  type DispositivoEmparejado,
+  type InfoBluetooth,
+} from '@/sync/transports/bluetoothClassic';
 
 const TRANSPORTES: { id: TransportId; titulo: string; descripcion: string }[] = [
   { id: 'lan', titulo: 'LAN', descripcion: 'Misma red Wi-Fi (TCP)' },
@@ -37,6 +46,10 @@ export default function SincronizacionScreen() {
   const [btAddress, setBtAddress] = useState('');
   const [btConsultado, setBtConsultado] = useState(false);
   const [btError, setBtError] = useState('');
+  const [btCercanos, setBtCercanos] = useState<DispositivoCercano[]>([]);
+  const [btBuscando, setBtBuscando] = useState(false);
+  const [btInfo, setBtInfo] = useState<InfoBluetooth | null>(null);
+  const btBusquedaRef = useRef<BusquedaCercanos | null>(null);
   const networkState = Network.useNetworkState();
 
   const pedirIp = useCallback(async (): Promise<string> => {
@@ -90,6 +103,43 @@ export default function SincronizacionScreen() {
     cargarBt();
   }, [transportId, role, cargarBt]);
 
+  const cargarBtInfo = useCallback(() => {
+    obtenerInfoBluetooth()
+      .then((info) => setBtInfo(info))
+      .catch(() => setBtInfo(null));
+  }, []);
+
+  useEffect(() => {
+    if (transportId !== 'bluetooth-classic' || role !== 'host') return;
+    cargarBtInfo();
+  }, [transportId, role, cargarBtInfo]);
+
+  async function buscarCercanos() {
+    if (btBusquedaRef.current) return;
+    setBtCercanos([]);
+    setBtError('');
+    setBtBuscando(true);
+    try {
+      const control = await iniciarBusquedaCercanos((d) => {
+        setBtCercanos((prev) => (prev.some((x) => x.address === d.address) ? prev : [...prev, d]));
+      });
+      btBusquedaRef.current = control;
+      await control.fin;
+    } catch (e) {
+      setBtError(e instanceof Error ? e.message : String(e));
+    } finally {
+      btBusquedaRef.current = null;
+      setBtBuscando(false);
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      void btBusquedaRef.current?.detener();
+      btBusquedaRef.current = null;
+    };
+  }, []);
+
   const dbReady = getDbStatus().ready;
   const deviceId = dbReady ? getDeviceId() : '';
 
@@ -109,7 +159,7 @@ export default function SincronizacionScreen() {
       return;
     }
     if (esBt && !esHost && !btAddress) {
-      Alert.alert('Falta el destino', 'Elegí un dispositivo emparejado de la lista.');
+      Alert.alert('Falta el destino', 'Elegí un dispositivo de la lista de emparejados o cercanos.');
       return;
     }
     if (transportId === 'lan' && esHost) {
@@ -118,6 +168,23 @@ export default function SincronizacionScreen() {
         return;
       }
       setModalQr(true);
+    }
+    if (esBt && esHost) {
+      try {
+        const segundos = await volverseVisible();
+        cargarBtInfo();
+        if (segundos <= 0) {
+          Alert.alert(
+            'Visibilidad no concedida',
+            'El teléfono no quedó visible para otros dispositivos. El invitado puede seguir conectándose si ya lo tiene emparejado.',
+          );
+        }
+      } catch (e) {
+        Alert.alert(
+          'No se pudo activar la visibilidad',
+          e instanceof Error ? e.message : String(e),
+        );
+      }
     }
     try {
       await sincronizarAhora({
@@ -233,12 +300,84 @@ export default function SincronizacionScreen() {
               <Pressable onPress={cargarBt} disabled={busy}>
                 <Text style={styles.enlace}>Actualizar lista</Text>
               </Pressable>
+
+              <Text style={styles.label}>Dispositivos cercanos</Text>
+              <Pressable style={styles.botonSecundarioCompacto} onPress={() => void buscarCercanos()} disabled={busy || btBuscando}>
+                {btBuscando ? (
+                  <View style={styles.botonContenido}>
+                    <ActivityIndicator size="small" color="#4338ca" />
+                    <Text style={styles.botonSecundarioTexto}>Buscando…</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.botonSecundarioTexto}>Buscar dispositivos cercanos</Text>
+                )}
+              </Pressable>
+              {btBuscando && (
+                <Text style={styles.nota}>
+                  Poné el otro teléfono en “Sincronizar” (anfitrión) para que se vuelva visible…
+                </Text>
+              )}
+              {btCercanos.length > 0 && (
+                <View style={styles.listaCercanos}>
+                  {btCercanos.map((d) => (
+                    <Pressable
+                      key={d.address}
+                      style={[styles.dispositivo, btAddress === d.address && styles.dispositivoActivo]}
+                      onPress={() => setBtAddress(d.address)}
+                      disabled={busy}
+                    >
+                      <Text style={styles.dispositivoNombre}>{d.name}</Text>
+                      <Text style={styles.dispositivoDireccion}>
+                        {d.address}
+                        {d.bonded ? '' : ' · sin emparejar'}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+              {!btBuscando && btConsultado === false && btCercanos.length === 0 && (
+                <Text style={styles.nota}>Tocá “Buscar dispositivos cercanos” para encontrar al anfitrión.</Text>
+              )}
               {btError !== '' && <Text style={styles.error}>{btError}</Text>}
+
+              <View style={styles.estadoFila}>
+                <View
+                  style={[
+                    styles.estadoPunto,
+                    status === 'error' ? styles.estadoPuntoError : status === 'ok' && !lastError ? styles.estadoPuntoOk : styles.estadoPuntoEspera,
+                  ]}
+                />
+                <Text style={styles.estadoTexto}>
+                  {status === 'connecting'
+                    ? 'Conectando…'
+                    : status === 'error'
+                      ? 'Error'
+                      : status === 'ok' && !lastError
+                        ? 'En línea'
+                        : 'Sin conectar'}
+                </Text>
+              </View>
             </>
           ) : (
-            <Text style={styles.nota}>
-              El invitado debe elegir este teléfono entre sus dispositivos emparejados y tocar “Sincronizar”.
-            </Text>
+            <>
+              <Text style={styles.nota}>
+                Al tocar “Sincronizar” este teléfono se vuelve visible durante unos minutos para que el invitado lo encuentre. También podés emparejarlos desde Ajustes de Bluetooth.
+              </Text>
+              <View style={styles.campos}>
+                <Text style={styles.label}>Tu Bluetooth</Text>
+                {btInfo ? (
+                  <View style={styles.infoCaja}>
+                    <Text style={styles.dispositivoNombre}>{btInfo.name}</Text>
+                    <Text style={styles.dispositivoDireccion}>
+                      {btInfo.address || 'MAC oculta por Android'}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.nota}>Obteniendo nombre de Bluetooth…</Text>
+                )}
+                <Text style={styles.nota}>El invitado verá este nombre al buscarte.</Text>
+              </View>
+            </>
           )}
         </View>
       )}
@@ -409,6 +548,29 @@ const styles = StyleSheet.create({
   dispositivoActivo: { backgroundColor: '#eef2ff', borderColor: '#6366f1' },
   dispositivoNombre: { fontSize: 15, fontWeight: '600', color: '#374151' },
   dispositivoDireccion: { fontSize: 12, color: '#9ca3af', marginTop: 2 },
+  listaCercanos: { gap: 8, marginTop: 2 },
+  infoCaja: {
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#d1d5db',
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  botonSecundarioCompacto: {
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#6366f1',
+    backgroundColor: '#eef2ff',
+  },
+  estadoFila: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
+  estadoPunto: { width: 10, height: 10, borderRadius: 5 },
+  estadoPuntoEspera: { backgroundColor: '#9ca3af' },
+  estadoPuntoOk: { backgroundColor: '#16a34a' },
+  estadoPuntoError: { backgroundColor: '#dc2626' },
+  estadoTexto: { fontSize: 13, fontWeight: '600', color: '#374151' },
   enlace: { fontSize: 13, fontWeight: '600', color: '#4338ca', marginTop: 4 },
   input: {
     borderWidth: StyleSheet.hairlineWidth,
