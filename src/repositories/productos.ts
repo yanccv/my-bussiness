@@ -4,6 +4,7 @@ import { productos } from '@/db/schema';
 import type { Producto } from '@/db/schema';
 import { newId, nowIsoUtc } from './base';
 import { enqueueOutbox } from './outbox';
+import { leerImagenBase64 } from '@/lib/productoImagen';
 
 export interface ProductoInput {
   nombre: string;
@@ -13,6 +14,20 @@ export interface ProductoInput {
   stock: number;
   imagen_uri?: string | null;
   fabricado?: boolean;
+}
+
+/**
+ * Payload de sync del producto. Incluye la imagen en base64 si es un archivo
+ * local y, SOLO en la creacion, el stock inicial. En las ediciones el stock NO
+ * viaja: el receptor no debe pisarlo. El stock de un producto ya creado cambia
+ * unicamente por movimientos (gastos/fabricacion suman, ventas restan).
+ */
+function payloadProducto(id: string, input: ProductoInput, incluirStock: boolean): Record<string, unknown> {
+  const payload: Record<string, unknown> = { ...input, id };
+  if (!incluirStock) delete payload.stock;
+  const imagen_base64 = leerImagenBase64(input.imagen_uri);
+  if (imagen_base64) payload.imagen_base64 = imagen_base64;
+  return payload;
 }
 
 export async function listProductos(): Promise<Producto[]> {
@@ -52,8 +67,7 @@ export async function createProducto(input: ProductoInput): Promise<string> {
     version: 1,
   });
 
-  const { stock, ...payload } = { id, ...input } as any;
-  await enqueueOutbox({ entity_type: 'producto', entity_id: id, action: 'create', payload });
+  await enqueueOutbox({ entity_type: 'producto', entity_id: id, action: 'create', payload: payloadProducto(id, input, true) });
   return id;
 }
 
@@ -76,8 +90,7 @@ export async function updateProducto(id: string, input: ProductoInput): Promise<
     })
     .where(eq(productos.id, id));
 
-  const { stock, ...payload } = { id, ...input } as any;
-  await enqueueOutbox({ entity_type: 'producto', entity_id: id, action: 'update', payload });
+  await enqueueOutbox({ entity_type: 'producto', entity_id: id, action: 'update', payload: payloadProducto(id, input, false) });
 }
 
 export async function softDeleteProducto(id: string): Promise<void> {
