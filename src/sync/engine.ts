@@ -1,6 +1,6 @@
 import type { SyncMessage, OutboxOp, AckMessage as AckT, HelloAckMessage as HelloAckT, HelloMessage as HelloT, OpsMessage as OpsT, PullMessage as PullT } from './protocol';
-import { FrameDecoder, PROTOCOL_VERSION, encodeMessage, isProtocolCompatible } from './protocol';
-import { opsParaEnviar } from './oplog';
+import { FrameDecoder, MAX_FRAME_BYTES, PROTOCOL_VERSION, encodeMessage, isProtocolCompatible } from './protocol';
+import { opsParaEnviar, ordenarParaAplicar } from './oplog';
 import { getDeviceId } from './peers';
 import { applyOp } from './apply';
 import type { SyncStore, SyncConflict } from './store';
@@ -20,6 +20,31 @@ export interface RunSyncResult {
   appliedThroughSeq: number;
   conflicts: SyncConflict[];
   peerId: string;
+}
+
+/**
+ * Arma un lote de ops que quepa en un frame: corta por `maxBatch` y por tamano
+ * aproximado, para que una op pesada (p.ej. con imagen en base64) no reviente
+ * el frame. Siempre incluye la primera op, aunque sola supere el presupuesto.
+ */
+function batchParaEnviar(
+  localOps: OutboxOp[],
+  fromSeq: number,
+  peerDeviceId: string,
+  maxBatch: number,
+): OutboxOp[] {
+  const candidates = opsParaEnviar(localOps, fromSeq, peerDeviceId);
+  const budget = MAX_FRAME_BYTES - 64 * 1024;
+  const batch: OutboxOp[] = [];
+  let used = 0;
+  for (const op of candidates) {
+    if (batch.length >= maxBatch) break;
+    const size = JSON.stringify(op).length + 2;
+    if (batch.length > 0 && used + size > budget) break;
+    batch.push(op);
+    used += size;
+  }
+  return batch;
 }
 
 export async function runSync(
@@ -44,13 +69,32 @@ export async function runSync(
   let appliedThroughSeq = store.getCursor(peerDeviceId);
 
   let resolver: ((v: RunSyncResult) => void) | null = null;
-  const done = new Promise<RunSyncResult>((res) => {
+  let rejecter: ((e: Error) => void) | null = null;
+  const done = new Promise<RunSyncResult>((res, rej) => {
     resolver = res;
+    rejecter = rej;
   });
+
+  function reject(e: Error) {
+    if (rejecter) {
+      rejecter(e);
+      rejecter = null;
+      resolver = null;
+    }
+  }
 
   const unsubFrame = transport.onFrame((frame) => {
     for (const msg of decoder.push(frame)) {
       handle(msg);
+    }
+  });
+
+  let peerGone = false;
+  const unsubPeer = transport.onPeer((state) => {
+    if (state === 'disconnected' && !peerGone) {
+      peerGone = true;
+      console.log(`[sync:${role}] peer desconectado`);
+      reject(new Error('peer desconectado'));
     }
   });
 
@@ -66,6 +110,7 @@ export async function runSync(
   }
 
   function handle(msg: SyncMessage) {
+    console.log(`[sync:${role}] recv ${msg.type}`);
     if (msg.type === 'HELLO') {
       helloFrom = (msg as HelloT).deviceId;
       if (!isProtocolCompatible((msg as HelloT).protocolVersion)) {
@@ -92,7 +137,7 @@ export async function runSync(
     }
     if (msg.type === 'PULL') {
       const fromSeq = (msg as PullT).fromSeq;
-      const toSend = opsParaEnviar(localOps, fromSeq, peerKey()).slice(0, maxBatch);
+      const toSend = batchParaEnviar(localOps, fromSeq, peerKey(), maxBatch);
       if (toSend.length) {
         lastSentOpIds = toSend.map((op) => op.operationId);
         send({ type: 'OPS', ops: toSend } as OpsT);
@@ -102,7 +147,7 @@ export async function runSync(
       return;
     }
     if (msg.type === 'OPS') {
-      for (const op of (msg as OpsT).ops) {
+      for (const op of ordenarParaAplicar((msg as OpsT).ops)) {
         received.push(op);
         const res = applyOp(op, store);
         if (res.conflicts.length) {
@@ -111,18 +156,25 @@ export async function runSync(
         }
         for (const ap of res.applied) {
           store.markApplied(ap as any);
-          if (ap.operation_id === op.operationId) {
-            appliedThroughSeq = Math.max(appliedThroughSeq, op.seq);
-          }
         }
+        // Cuenta como procesada aunque fuera un duplicado (dedupe por operationId):
+        // el cursor es "hasta donde procese", no "hasta donde inserte".
+        appliedThroughSeq = Math.max(appliedThroughSeq, op.seq);
       }
+      // Persistimos cuanto hemos aplicado de ESTE par: es el cursor que enviaremos
+      // en el proximo PULL (`fromSeq`) para que no nos repita sus ops.
+      store.setCursor(peerKey(), appliedThroughSeq);
       send({ type: 'ACK', appliedThroughSeq } as AckT);
+      // Si no tenemos ops propias pendientes de confirmar, el intercambio ya
+      // terminó: no esperaremos un ACK que quizá nunca llegue (el peer pudo
+      // haber completado primero). Evita el falso 'peer desconectado' del host.
+      if (lastSentOpIds.length === 0) {
+        resolve(peerKey());
+      }
       return;
     }
     if (msg.type === 'ACK') {
-      const ats = (msg as AckT).appliedThroughSeq;
       const targetKey = peerKey();
-      if (ats > 0) store.setCursor(targetKey, ats);
       if (lastSentOpIds.length > 0) {
         store.markSent(lastSentOpIds);
         lastSentOpIds = [];
@@ -138,9 +190,11 @@ export async function runSync(
 
   function resolve(targetKey: string) {
     unsubFrame();
+    unsubPeer();
     if (resolver) {
       resolver({ sent: [], received, appliedThroughSeq: store.getCursor(targetKey), conflicts, peerId: targetKey });
       resolver = null;
+      rejecter = null;
     }
   }
 
@@ -155,8 +209,14 @@ export async function runSync(
     return res;
   } catch (e) {
     unsubFrame();
+    unsubPeer();
     throw e;
   } finally {
+    // Da un instante para que los últimos frames (p.ej. el ACK final) salgan
+    // por el socket antes de cerrarlo; si no, el peer vería 'desconectado'.
+    if (transport.id !== 'memory') {
+      await new Promise((r) => setTimeout(r, 200));
+    }
     try {
       await transport.stop();
     } catch {}

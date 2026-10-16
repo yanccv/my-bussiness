@@ -1,9 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { getDb } from '@/db/client';
 import type { AppDatabase } from '@/db/client';
 import { device_meta, sync_meta } from '@/db/schema';
 import { newId, nowIsoUtc } from '@/repositories/base';
-import { advanceCursor, cursorKey, parseCursor } from './cursor';
+import { advanceCursor, cursorKey, parseCursor, PEER_CURSOR_PREFIX } from './cursor';
 export { cursorKey, parseCursor };
 
 
@@ -44,4 +44,19 @@ export function setCursor(peerDeviceId: string, seq: number, db: AppDatabase = g
     .run();
 
   return next;
+}
+
+/**
+ * Borra los cursores por par para forzar una resincronizacion completa: cada
+ * dispositivo volvera a ofrecer todas sus ops (el dedupe por operationId evita
+ * re-aplicar lo ya aplicado). Util para reparar cursores corruptos/avanzados de
+ * mas que dejarian datos sin viajar.
+ */
+export function resetCursors(db: AppDatabase = getDb()): number {
+  const rows = db
+    .delete(sync_meta)
+    .where(sql`${sync_meta.key} LIKE ${PEER_CURSOR_PREFIX + '%'}`)
+    .returning({ id: sync_meta.id })
+    .all();
+  return rows.length;
 }

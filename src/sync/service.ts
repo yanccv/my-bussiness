@@ -8,6 +8,7 @@ import { runSync, type RunSyncResult } from '@/sync/engine';
 import { createDbStore } from '@/sync/memoryStore';
 import { applyEntityOp } from '@/sync/apply';
 import { createTransport, type TransportId } from '@/sync/transport';
+import { resetCursors } from '@/sync/peers';
 import type { OutboxOp } from '@/sync/protocol';
 import { useSyncStore } from './state/syncStore';
 
@@ -16,6 +17,18 @@ export interface SincronizarParams {
   transportOptions?: unknown;
   peerDeviceId?: string;
   role?: 'host' | 'client';
+}
+
+/**
+ * Fuerza una resincronizacion completa borrando los cursores por par. La
+ * proxima sincronizacion volvera a ofrecer todas las ops; el dedupe por
+ * operationId evita re-aplicar lo ya aplicado. Repara datos que quedaron sin
+ * viajar por cursores corruptos.
+ */
+export function forzarResincronizacion(): number {
+  const borrados = resetCursors();
+  useSyncStore.getState().resetPeers();
+  return borrados;
 }
 
 /** Ops del outbox listas para viajar (aún no enviadas o a reintentar). */
@@ -48,6 +61,11 @@ export async function sincronizarAhora(params: SincronizarParams): Promise<RunSy
     const result = await runSync(params.peerDeviceId ?? '', localOps, transport, dbStore, {
       role: params.role ?? 'client',
       schemaVersion: 0,
+      // Bluetooth clásico es mucho más lento que Wi-Fi; con los defaults de
+      // LAN (5 s cliente / 60 s anfitrión) un lote con imágenes agotaría el
+      // tiempo. Le damos aire extra y seguimos cubriendo la espera de
+      // conexión del anfitrión.
+      ...(params.transportId === 'bluetooth-classic' ? { timeoutMs: 180000 } : {}),
     });
 
     const peerId = result.peerId;

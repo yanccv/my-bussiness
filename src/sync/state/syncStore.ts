@@ -29,6 +29,7 @@ export interface SyncUiState {
   addConflict: (c: SyncConflictItem) => void;
   clearConflicts: () => void;
   removeConflict: (id: string) => void;
+  resetPeers: () => void;
 }
 
 export const useSyncStore = create<SyncUiState>((set) => ({
@@ -52,4 +53,5 @@ export const useSyncStore = create<SyncUiState>((set) => ({
   clearConflicts: () => set({ conflicts: [] }),
   removeConflict: (id) =>
     set((state) => ({ conflicts: state.conflicts.filter((c) => c.id !== id) })),
+  resetPeers: () => set({ peers: {} }),
 }));
