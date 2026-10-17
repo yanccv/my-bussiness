@@ -61,11 +61,13 @@ export async function sincronizarAhora(params: SincronizarParams): Promise<RunSy
     const result = await runSync(params.peerDeviceId ?? '', localOps, transport, dbStore, {
       role: params.role ?? 'client',
       schemaVersion: 0,
-      // Bluetooth clásico es mucho más lento que Wi-Fi; con los defaults de
-      // LAN (5 s cliente / 60 s anfitrión) un lote con imágenes agotaría el
-      // tiempo. Le damos aire extra y seguimos cubriendo la espera de
-      // conexión del anfitrión.
-      ...(params.transportId === 'bluetooth-classic' ? { timeoutMs: 180000 } : {}),
+      // Bluetooth clásico es mucho más lento que Wi-Fi, y un lote con imágenes
+      // puede pesar varios MB (medido: ~13 MB de OPS en un frame). Con el
+      // default de cliente (5 s) el motor agotaría el tiempo esperando la
+      // confirmación de sus propias OPS, así que damos aire en ambos roles.
+      ...(params.transportId === 'bluetooth-classic'
+        ? { timeoutMs: 180000 }
+        : { timeoutMs: 60000 }),
     });
 
     const peerId = result.peerId;

@@ -1,8 +1,10 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { initDb } from '@/db/client';
+import { ejecutarRespaldoProgramado } from '@/services/respaldo';
 import { initLanTransport } from '@/sync/transports/registerLan';
 import { initBluetoothTransport } from '@/sync/transports/registerBt';
 
@@ -17,6 +19,25 @@ try {
 }
 
 export default function RootLayout() {
+  // El respaldo programado no tiene tarea de fondo: corre al abrir la app y
+  // cada vez que vuelve a primer plano. Un fallo aqui se traga, nunca debe
+  // impedir arrancar. Los 2s dejan pintar y operar la primera pantalla antes
+  // de ocupar la base con la copia.
+  useEffect(() => {
+    if (bootError) return undefined;
+    const lanzar = () => {
+      void ejecutarRespaldoProgramado().catch(() => {});
+    };
+    const retardo = setTimeout(lanzar, 2000);
+    const suscripcion = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active') lanzar();
+    });
+    return () => {
+      clearTimeout(retardo);
+      suscripcion.remove();
+    };
+  }, []);
+
   if (bootError) {
     return (
       <View style={styles.center}>

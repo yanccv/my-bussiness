@@ -15,6 +15,12 @@ const ACCESOS = [
     icono: 'sync' as const,
     ruta: '/ajustes/sincronizacion',
   },
+  {
+    titulo: 'Respaldo',
+    descripcion: 'Respaldar y programar copias de seguridad',
+    icono: 'database-export' as const,
+    ruta: '/ajustes/respaldo',
+  },
 ];
 
 export default function AjustesIndex() {

@@ -100,6 +100,10 @@ export async function runSync(
 
   let helloFrom: string | null = null;
   let lastSentOpIds: string[] = [];
+  // Acabamos de enviar OPS y aún no sabemos si el peer las recibió.
+  let pendingOpsAck = false;
+  // El peer nos ha enviado OPS en esta sesión (distinta de su respuesta a PULL).
+  let peerSentOps = false;
 
   function send(msg: SyncMessage) {
     transport.send(encodeMessage(msg)).catch(() => {});
@@ -140,6 +144,7 @@ export async function runSync(
       const toSend = batchParaEnviar(localOps, fromSeq, peerKey(), maxBatch);
       if (toSend.length) {
         lastSentOpIds = toSend.map((op) => op.operationId);
+        pendingOpsAck = true;
         send({ type: 'OPS', ops: toSend } as OpsT);
       } else {
         send({ type: 'ACK', appliedThroughSeq: store.getCursor(peerKey()) } as AckT);
@@ -147,6 +152,7 @@ export async function runSync(
       return;
     }
     if (msg.type === 'OPS') {
+      peerSentOps = true;
       for (const op of ordenarParaAplicar((msg as OpsT).ops)) {
         received.push(op);
         const res = applyOp(op, store);
@@ -174,11 +180,22 @@ export async function runSync(
       return;
     }
     if (msg.type === 'ACK') {
+      // El peer manda un ACK tanto respondiendo a nuestro PULL (si no tiene ops
+      // propias) como tras aplicar nuestros OPS. Si acabamos de enviar OPS y el
+      // peer no nos ha mandado las suyas, este primer ACK es la respuesta a
+      // nuestro PULL, no la confirmacion de las nuestras: cerrar aqui marcaria
+      // como enviadas ops que aun viajan por el socket (medido: ~13 MB de OPS
+      // truncados al destruir la conexion).
+      if (pendingOpsAck && !peerSentOps) {
+        pendingOpsAck = false;
+        return;
+      }
       const targetKey = peerKey();
       if (lastSentOpIds.length > 0) {
         store.markSent(lastSentOpIds);
         lastSentOpIds = [];
       }
+      pendingOpsAck = false;
       resolve(targetKey);
       return;
     }

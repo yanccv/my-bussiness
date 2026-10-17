@@ -127,6 +127,32 @@ export function initDb(): AppDatabase {
   return getDb();
 }
 
+/**
+ * Cierra la conexion y olvida el singleton. La siguiente llamada a `getDb()`
+ * reabre el archivo y vuelve a correr migraciones, `ensureDevice` y el repair
+ * de pagos. Hace falta antes de reemplazar `mybusiness.db` por encima, porque
+ * SQLite no deja borrar el archivo con un handle abierto.
+ */
+export async function closeDb(): Promise<void> {
+  const sqlite = sqliteInstance;
+  instance = null;
+  sqliteInstance = null;
+  ready = false;
+  initError = null;
+  if (sqlite) {
+    try {
+      await sqlite.closeAsync();
+    } catch {
+      // Ya estaba cerrada: no hay nada que limpiar.
+    }
+  }
+}
+
+/** Ruta absoluta del archivo de la base (sin esquema `file://`). */
+export function rutaBaseDeDatos(): string {
+  return String(getSqlite().databasePath);
+}
+
 export function getDbStatus(): { ready: boolean; error: string | null } {
   return { ready, error: initError };
 }

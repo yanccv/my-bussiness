@@ -146,3 +146,100 @@ describe('runSync · cursor por par', () => {
     await done;
   });
 });
+
+describe('runSync · ACK del par a nuestro PULL vs confirmación de nuestras OPS', () => {
+  const localOp = {
+    operationId: 'mine-1',
+    originDeviceId: 'me',
+    entityType: 'cliente' as const,
+    entityId: 'mine',
+    action: 'create' as const,
+    payload: { nombre: 'Mío' },
+    seq: 1,
+  };
+
+  it('no cierra ni marca como enviadas las OPS con el ACK que responde a nuestro PULL', async () => {
+    const { store } = makeStore();
+    const markSentCalls: string[][] = [];
+    (store as any).markSent = (ids: string[]) => markSentCalls.push(ids);
+    const transport = new FakeTransport();
+
+    let resolved = false;
+    const done = runSync('peer-1', [localOp], transport, store, {
+      role: 'client',
+      timeoutMs: 2000,
+    }).then((r) => {
+      resolved = true;
+      return r;
+    });
+    await tick();
+
+    transport.emit({
+      type: 'HELLO_ACK',
+      protocolVersion: PROTOCOL_VERSION,
+      schemaVersion: 0,
+      deviceId: 'peer-1',
+      appVersion: '1',
+    });
+    // El par nos pide nuestras ops: respondemos OPS (quedan pendientes de confirmar).
+    transport.emit({ type: 'PULL', fromSeq: 0 });
+    expect(transport.sent.filter((m) => m.type === 'OPS').length).toBe(1);
+
+    // El par no tenía ops propias, así que su primer ACK responde a nuestro PULL
+    // y llega ANTES de que haya recibido/nuestras OPS. No debemos cerrar.
+    transport.emit({ type: 'ACK', appliedThroughSeq: 0 });
+    await tick();
+    expect(resolved).toBe(false);
+    expect(markSentCalls).toEqual([]);
+
+    // Ahora el par confirma que aplicó nuestras OPS: sí es el cierre.
+    transport.emit({ type: 'ACK', appliedThroughSeq: 1 });
+    await done;
+    expect(resolved).toBe(true);
+    expect(markSentCalls).toEqual([['mine-1']]);
+  });
+
+  it('cierra con el primer ACK cuando el par sí nos manda sus OPS', async () => {
+    const { store } = makeStore();
+    const markSentCalls: string[][] = [];
+    (store as any).markSent = (ids: string[]) => markSentCalls.push(ids);
+    const transport = new FakeTransport();
+
+    const done = runSync('peer-1', [localOp], transport, store, {
+      role: 'client',
+      timeoutMs: 2000,
+    });
+    await tick();
+
+    transport.emit({
+      type: 'HELLO_ACK',
+      protocolVersion: PROTOCOL_VERSION,
+      schemaVersion: 0,
+      deviceId: 'peer-1',
+      appVersion: '1',
+    });
+    transport.emit({ type: 'PULL', fromSeq: 0 });
+
+    // El par también tenía ops: en vez de un ACK nos manda OPS.
+    transport.emit({
+      type: 'OPS',
+      ops: [
+        {
+          operationId: 'op-7',
+          originDeviceId: 'peer-1',
+          entityType: 'cliente',
+          entityId: 'c7',
+          action: 'create',
+          payload: { nombre: 'Remoto' },
+          seq: 7,
+        },
+      ],
+    });
+    // El ACK que llega ahora confirma NUESTRAS ops (el par ya nos había mandado
+    // las suyas, así que no hay que distinguirlo de un ACK de PULL).
+    transport.emit({ type: 'ACK', appliedThroughSeq: 7 });
+    await done;
+
+    expect(markSentCalls).toEqual([['mine-1']]);
+  });
+});

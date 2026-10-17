@@ -9,6 +9,8 @@ export interface LanTransportOptions {
 
 const DEFAULT_PORT = 8779;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
+// Tope de espera al drenar escrituras en vuelo antes de cerrar los sockets.
+const DRAIN_TIMEOUT_MS = 10000;
 
 type TcpSocket = any;
 type TcpServer = any;
@@ -26,6 +28,9 @@ export class LanTransport implements SyncTransport {
   private pendingBuf = new Uint8Array(0);
   private socketReady = false;
   private queuedWrites: Uint8Array[] = [];
+  // Escrituras cuyo callback de 'written' aún no ha vuelto.
+  private pendingWrites = 0;
+  private drainWaiters = new Set<() => void>();
 
   constructor(options: LanTransportOptions = {}) {
     this.options = {
@@ -43,6 +48,8 @@ export class LanTransport implements SyncTransport {
     this.pendingBuf = new Uint8Array(0);
     this.socketReady = false;
     this.queuedWrites = [];
+    this.pendingWrites = 0;
+    this.drainWaiters.clear();
 
     if (opts.role === 'host') {
       this.tcpServer = tcp.createServer((socket: TcpSocket) => {
@@ -100,6 +107,10 @@ export class LanTransport implements SyncTransport {
   }
 
   async stop(): Promise<void> {
+    // Drena las escrituras en vuelo ANTES de destruir los sockets: si no, un
+    // frame grande (p.ej. OPS con imagenes en base64, ~13 MB medidos) queda
+    // truncado y el peer nunca llega a verlo completo.
+    await this.drain(DRAIN_TIMEOUT_MS);
     this.running = false;
     if (this.tcpSocket) {
       try {
@@ -122,6 +133,8 @@ export class LanTransport implements SyncTransport {
     this.pendingBuf = new Uint8Array(0);
     this.socketReady = false;
     this.queuedWrites = [];
+    this.pendingWrites = 0;
+    this.notifyDrain();
     this.emitPeer('disconnected');
   }
 
@@ -134,29 +147,66 @@ export class LanTransport implements SyncTransport {
         this.queuedWrites.push(frame);
         return;
       }
-      this.tcpSocket.write(frame);
+      this.trackWrite(this.tcpSocket, frame);
       return;
     }
     if (this.clients.length > 0) {
       for (const c of this.clients) {
-        try {
-          c.write(frame);
-        } catch {}
+        this.trackWrite(c, frame);
       }
       return;
     }
     throw new Error('sin peer conectado');
   }
 
+  /**
+   * Escribe y contabiliza el frame hasta que el socket confirma que salió.
+   * Sin esto, `stop()` destruiría el socket con buffers sin volcar.
+   */
+  private trackWrite(socket: TcpSocket, frame: Uint8Array): void {
+    this.pendingWrites++;
+    const done = () => {
+      this.pendingWrites = Math.max(0, this.pendingWrites - 1);
+      if (this.pendingWrites === 0) this.notifyDrain();
+    };
+    try {
+      // `encoding` se ignora con Uint8Array; el callback llega al evento nativo
+      // 'written' de react-native-tcp-socket.
+      socket.write(frame, undefined, done);
+    } catch {
+      done();
+    }
+  }
+
+  async drain(timeoutMs: number = DRAIN_TIMEOUT_MS): Promise<void> {
+    if (this.pendingWrites === 0) return;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.drainWaiters.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.drainWaiters.add(done);
+    });
+  }
+
+  private notifyDrain(): void {
+    if (this.drainWaiters.size === 0) return;
+    const waiters = [...this.drainWaiters];
+    this.drainWaiters.clear();
+    for (const w of waiters) w();
+  }
+
   private flushWrites(): void {
     const queued = this.queuedWrites;
     this.queuedWrites = [];
     for (const frame of queued) {
-      try {
-        this.tcpSocket?.write(frame);
-      } catch (e) {
-        this.log(`[lan] error al reenviar frame encolado: ${this.errMsg(e)}`);
-      }
+      if (!this.tcpSocket) break;
+      this.trackWrite(this.tcpSocket, frame);
     }
   }
 

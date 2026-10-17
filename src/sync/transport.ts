@@ -16,6 +16,12 @@ export interface SyncTransport {
   start(opts: { role: 'host' | 'client'; deviceId: string }): Promise<void>;
   stop(): Promise<void>;
   send(frame: Uint8Array): Promise<void>;
+  /**
+   * Espera (con tope) a que las escrituras pendientes salgan del socket.
+   * Opcional: los transports sin control de escritura (p.ej. memoria) no lo
+   * implementan y el motor espera un pequeno margen fijo en su lugar.
+   */
+  drain?(timeoutMs?: number): Promise<void>;
   onFrame(handler: (frame: Uint8Array) => void): () => void;
   onPeer(handler: (state: PeerState) => void): () => void;
 }
