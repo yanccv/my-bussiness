@@ -246,8 +246,9 @@ function validarCabecera(archivo: File): void {
 /** Abre el candidato en un connection aparte y comprueba que es de esta app. */
 function validarContenido(archivo: File): void {
   const db = SQLite.openDatabaseSync(
-    archivo.uri,
+    archivo.name,
     { useNewConnection: true },
+    rutaDir(archivo.parentDirectory),
   );
   try {
     const tablas = new Set(
@@ -275,7 +276,7 @@ export async function restaurarRespaldo(origen: OrigenRespaldo): Promise<void> {
     throw new Error('Espera a que termine la sincronizacion antes de restaurar');
   }
 
-  const temporal = new File(Paths.cache, NOMBRE_TEMPORAL);
+  const temporal = new File(Paths.cache, 'respaldo-temporal.db');
   let fuente: File;
   if ('nombre' in origen) {
     if (!esNombreRespaldo(origen.nombre)) throw new Error('Nombre de respaldo no valido');
@@ -284,7 +285,12 @@ export async function restaurarRespaldo(origen: OrigenRespaldo): Promise<void> {
   } else {
     if (!origen.archivo.exists) throw new Error('No se pudo leer el archivo elegido');
     borrarSiExiste(temporal);
-    await origen.archivo.copy(temporal);
+    try {
+      await origen.archivo.copy(temporal);
+    } catch (e) {
+      borrarSiExiste(temporal);
+      throw e;
+    }
     fuente = temporal;
   }
 
