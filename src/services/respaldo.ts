@@ -246,9 +246,8 @@ function validarCabecera(archivo: File): void {
 /** Abre el candidato en un connection aparte y comprueba que es de esta app. */
 function validarContenido(archivo: File): void {
   const db = SQLite.openDatabaseSync(
-    archivo.name,
+    archivo.uri,
     { useNewConnection: true },
-    rutaDir(archivo.parentDirectory),
   );
   try {
     const tablas = new Set(
