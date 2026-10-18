@@ -233,10 +233,20 @@ function validarCabecera(archivo: File): void {
   const handle = archivo.open(FileMode.ReadOnly);
   try {
     const bytes = handle.readBytes(CABECERA_SQLITE.length);
+    // Check for SQLite magic
+    let esSqlite = true;
     for (let i = 0; i < CABECERA_SQLITE.length; i += 1) {
       if (bytes[i] !== CABECERA_SQLITE[i]) {
-        throw new Error('El archivo no es una base de datos SQLite');
+        esSqlite = false;
+        break;
       }
+    }
+    // Check for gzip magic 0x1f 0x8b
+    if (!esSqlite && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      throw new Error('El archivo parece estar comprimido (.gz). Descomprímelo antes de restaurarlo.');
+    }
+    if (!esSqlite) {
+      throw new Error('El archivo no es una base de datos SQLite');
     }
   } finally {
     handle.close();
