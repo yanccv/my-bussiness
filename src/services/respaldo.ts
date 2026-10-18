@@ -1,5 +1,5 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
-import { StorageAccessFramework } from 'expo-file-system/legacy';
+import { StorageAccessFramework, writeAsStringAsync } from 'expo-file-system/legacy';
 import * as SQLite from 'expo-sqlite';
 import { eq } from 'drizzle-orm';
 import { closeDb, getDb, getSqlite, rutaBaseDeDatos } from '@/db/client';
@@ -12,6 +12,7 @@ import {
   RESPALDO_ULTIMO_PROGRAMADO_KEY,
   debeEjecutarRespaldo,
   esNombreRespaldo,
+  esTextoBase64Sqlite,
   nombreRespaldo,
   normalizarProgramacion,
   proximoRespaldo,
@@ -21,7 +22,7 @@ import {
 } from './respaldoPlan';
 
 const DIR_RESPALDOS = 'respaldos';
-const NOMBRE_TEMPORAL = 'respaldo-a-restaurar.db';
+const NOMBRE_TEMPORAL = 'respaldo-temporal.db';
 
 /** Tablas de la primera migracion: si no estan, el archivo no es de esta app. */
 const TABLAS_REQUERIDAS = ['productos', 'device_meta', 'sync_meta'];
@@ -225,6 +226,28 @@ export async function ejecutarRespaldoProgramado(): Promise<RespaldoInfo | null>
 // Restauracion
 // ---------------------------------------------------------------------------
 
+const NOMBRE_CONVERTIDO = 'respaldo-convertido.db';
+
+/**
+ * El exportador viejo escribia el respaldo como texto base64 en vez de
+ * binario. Esos archivos se convierten aqui a una copia binaria valida;
+ * los binarios pasan tal cual.
+ */
+async function convertirASqliteSiBase64(fuente: File): Promise<File> {
+  try {
+    validarCabecera(fuente);
+    return fuente;
+  } catch (error) {
+    const texto = await fuente.text();
+    if (!esTextoBase64Sqlite(texto)) throw error;
+    const convertido = new File(Paths.cache, NOMBRE_CONVERTIDO);
+    borrarSiExiste(convertido);
+    await writeAsStringAsync(convertido.uri, texto, { encoding: 'base64' });
+    validarCabecera(convertido);
+    return convertido;
+  }
+}
+
 function validarCabecera(archivo: File): void {
   const tamano = archivo.info().size ?? 0;
   if (tamano < CABECERA_SQLITE.length) {
@@ -286,7 +309,7 @@ export async function restaurarRespaldo(origen: OrigenRespaldo): Promise<void> {
     throw new Error('Espera a que termine la sincronizacion antes de restaurar');
   }
 
-  const temporal = new File(Paths.cache, 'respaldo-temporal.db');
+  const temporal = new File(Paths.cache, NOMBRE_TEMPORAL);
   let fuente: File;
   if ('nombre' in origen) {
     if (!esNombreRespaldo(origen.nombre)) throw new Error('Nombre de respaldo no valido');
@@ -305,6 +328,7 @@ export async function restaurarRespaldo(origen: OrigenRespaldo): Promise<void> {
   }
 
   try {
+    fuente = await convertirASqliteSiBase64(fuente);
     validarCabecera(fuente);
     validarContenido(fuente);
 
@@ -339,6 +363,7 @@ export async function restaurarRespaldo(origen: OrigenRespaldo): Promise<void> {
     useSyncStore.getState().resetPeers();
   } finally {
     borrarSiExiste(temporal);
+    borrarSiExiste(new File(Paths.cache, NOMBRE_CONVERTIDO));
   }
 }
 
@@ -355,8 +380,15 @@ export async function exportarRespaldo(nombre: string): Promise<string> {
     throw new Error('No se concedieron permisos para guardar el archivo');
   }
   const carpeta = permisos.directoryUri;
-  const nombreArchivo = nombre;
-  const uriDestino = await StorageAccessFramework.createFileAsync(carpeta, nombreArchivo.replace(/\.db$/, ''), 'application/x-sqlite3');
-  await StorageAccessFramework.writeAsStringAsync(uriDestino, await origen.base64());
+  const uriDestino = await StorageAccessFramework.createFileAsync(
+    carpeta,
+    nombre,
+    'application/x-sqlite3',
+  );
+  // Escritura binaria: si se omite `encoding: 'base64'` el texto base64 se
+  // graba tal cual y el archivo restaurado deja de ser una base de datos.
+  await StorageAccessFramework.writeAsStringAsync(uriDestino, await origen.base64(), {
+    encoding: 'base64',
+  });
   return uriDestino;
 }

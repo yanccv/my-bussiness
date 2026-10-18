@@ -5,6 +5,7 @@ import {
   debeEjecutarRespaldo,
   esNombreRespaldo,
   esHoraValida,
+  esTextoBase64Sqlite,
   nombreRespaldo,
   normalizarProgramacion,
   proximoRespaldo,
@@ -177,5 +178,43 @@ describe('purgarRespaldos', () => {
       'respaldo-2026-01-02-0200.db',
       'respaldo-2026-01-03-0200.db',
     ]);
+  });
+});
+
+describe('esTextoBase64Sqlite', () => {
+  const b64Valido =
+    'U1FMaXRlIGZvcm1hdCAzABAAAQEAQCAgAAAAAgAAADMAAAAAAAAAAAAAAAEAAAAE';
+  const b64ConSaltos = b64Valido.slice(0, 20) + '\n' + b64Valido.slice(20);
+
+  it('acepta base64 de un respaldo sqlite', () => {
+    expect(esTextoBase64Sqlite(b64Valido)).toBe(true);
+  });
+
+  it('tolera espacios al inicio y final', () => {
+    expect(esTextoBase64Sqlite(`  \n${b64Valido}\n `)).toBe(true);
+  });
+
+  it('no acepta texto plano de sqlite', () => {
+    expect(esTextoBase64Sqlite('SQLite format 3')).toBe(false);
+  });
+
+  it('no acepta base64 de otra cosa', () => {
+    expect(esTextoBase64Sqlite('bXkgZmlsZSBjb250ZW50')).toBe(false);
+  });
+
+  it('no acepta longitud que no es multiple de 4', () => {
+    expect(esTextoBase64Sqlite(b64Valido.slice(0, 22))).toBe(false);
+  });
+
+  it('no acepta texto con caracteres invalidos', () => {
+    expect(esTextoBase64Sqlite(`${b64Valido}!`)).toBe(false);
+  });
+
+  it('no acepta cadena vacia', () => {
+    expect(esTextoBase64Sqlite('   ')).toBe(false);
+  });
+
+  it('acepta saltos de linea intermedios', () => {
+    expect(esTextoBase64Sqlite(b64ConSaltos)).toBe(true);
   });
 });

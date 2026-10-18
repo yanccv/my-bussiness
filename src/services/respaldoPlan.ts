@@ -146,3 +146,16 @@ export function purgarRespaldos<T extends { nombre: string }>(
     eliminar: ordenados.slice(conservar).reverse(),
   };
 }
+
+/** base64 de los primeros 15 bytes de un respaldo: "SQLite format 3". */
+const CABECERA_SQLITE_B64 = 'U1FMaXRlIGZvcm1hdCAz';
+
+/**
+ * Detecta el texto de un respaldo exportado como base64 en lugar de binario.
+ */
+export function esTextoBase64Sqlite(texto: string): boolean {
+  const limpio = texto.replace(/\s+/g, '');
+  if (limpio.length === 0 || limpio.length % 4 !== 0) return false;
+  if (!/^[A-Za-z0-9+/=]+$/.test(limpio)) return false;
+  return limpio.startsWith(CABECERA_SQLITE_B64);
+}
