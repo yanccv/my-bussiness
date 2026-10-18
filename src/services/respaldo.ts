@@ -1,4 +1,5 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import { StorageAccessFramework } from 'expo-file-system/legacy';
 import * as SQLite from 'expo-sqlite';
 import { eq } from 'drizzle-orm';
 import { closeDb, getDb, getSqlite, rutaBaseDeDatos } from '@/db/client';
@@ -324,4 +325,23 @@ export async function restaurarRespaldo(origen: OrigenRespaldo): Promise<void> {
   } finally {
     borrarSiExiste(temporal);
   }
+}
+
+export async function exportarRespaldo(nombre: string): Promise<string> {
+  if (!esNombreRespaldo(nombre)) {
+    throw new Error('Nombre de respaldo no valido');
+  }
+  const origen = new File(dirRespaldos(), nombre);
+  if (!origen.exists) {
+    throw new Error('El respaldo ya no existe');
+  }
+  const permisos = await StorageAccessFramework.requestDirectoryPermissionsAsync();
+  if (!permisos.granted || !permisos.directoryUri) {
+    throw new Error('No se concedieron permisos para guardar el archivo');
+  }
+  const carpeta = permisos.directoryUri;
+  const nombreArchivo = nombre;
+  const uriDestino = await StorageAccessFramework.createFileAsync(carpeta, nombreArchivo.replace(/\.db$/, ''), 'application/x-sqlite3');
+  await StorageAccessFramework.writeAsStringAsync(uriDestino, await origen.base64());
+  return uriDestino;
 }

@@ -7,6 +7,7 @@ import { useAsyncList } from '@/hooks/data';
 import {
   borrarRespaldo,
   crearRespaldo,
+  exportarRespaldo,
   guardarProgramacion,
   leerProgramacion,
   listarRespaldos,
@@ -163,6 +164,17 @@ export default function RespaldoScreen() {
     });
   }
 
+  function exportar(nombre: string) {
+    void conOcupado(async () => {
+      try {
+        await exportarRespaldo(nombre);
+        Alert.alert('Exportado', 'El respaldo se guardó en la carpeta elegida.');
+      } catch (e) {
+        Alert.alert('No se pudo exportar', mensajeDeError(e));
+      }
+    });
+  }
+
   function borrar(nombre: string) {
     void conOcupado(async () => {
       const ok = await confirmar('Borrar respaldo', `¿Eliminar ${nombre}?`, 'Borrar');
@@ -277,6 +289,9 @@ export default function RespaldoScreen() {
               disabled={ocupado}
             >
               <Text style={styles.itemBotonTexto}>Restaurar</Text>
+            </Pressable>
+            <Pressable style={styles.itemBorrar} onPress={() => exportar(r.nombre)} disabled={ocupado}>
+              <MaterialCommunityIcons name="share-outline" size={20} color="#2563eb" />
             </Pressable>
             <Pressable style={styles.itemBorrar} onPress={() => borrar(r.nombre)} disabled={ocupado}>
               <MaterialCommunityIcons name="trash-can-outline" size={20} color="#b91c1c" />
