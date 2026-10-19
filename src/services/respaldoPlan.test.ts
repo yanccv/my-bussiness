@@ -6,6 +6,7 @@ import {
   esNombreRespaldo,
   esHoraValida,
   esTextoBase64Sqlite,
+  nombreImagenDeUri,
   nombreRespaldo,
   normalizarProgramacion,
   proximoRespaldo,
@@ -216,5 +217,36 @@ describe('esTextoBase64Sqlite', () => {
 
   it('acepta saltos de linea intermedios', () => {
     expect(esTextoBase64Sqlite(b64ConSaltos)).toBe(true);
+  });
+});
+
+describe('nombreImagenDeUri', () => {
+  it('extrae el nombre de una uri local', () => {
+    expect(
+      nombreImagenDeUri('file:///data/user/0/com.anonymous.mybusiness/files/productos/producto_abc123.jpg'),
+    ).toBe('producto_abc123.jpg');
+  });
+
+  it('acepta ruta sin esquema file://', () => {
+    expect(nombreImagenDeUri('/data/user/0/app/files/productos/a.jpg')).toBe('a.jpg');
+  });
+
+  it('descarta query y fragmento', () => {
+    expect(nombreImagenDeUri('file:///x/productos/a.jpg?v=2#top')).toBe('a.jpg');
+  });
+
+  it('devuelve null cuando no hay nombre de archivo', () => {
+    expect(nombreImagenDeUri('file:///x/productos/')).toBeNull();
+    expect(nombreImagenDeUri('')).toBeNull();
+  });
+
+  it('devuelve null para rutas de directorio', () => {
+    expect(nombreImagenDeUri('file:///x/productos/..')).toBeNull();
+    expect(nombreImagenDeUri('file:///x/productos/.')).toBeNull();
+  });
+
+  it('devuelve null si el nombre trae caracteres raros', () => {
+    expect(nombreImagenDeUri('file:///x/mi foto.jpg')).toBeNull();
+    expect(nombreImagenDeUri('file:///x/café.png')).toBeNull();
   });
 });

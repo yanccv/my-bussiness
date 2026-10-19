@@ -159,3 +159,20 @@ export function esTextoBase64Sqlite(texto: string): boolean {
   if (!/^[A-Za-z0-9+/=]+$/.test(limpio)) return false;
   return limpio.startsWith(CABECERA_SQLITE_B64);
 }
+
+/** Tabla temporal que viaja dentro del respaldo con las imagenes referenciadas. */
+export const TABLA_IMAGENES_RESPALDO = 'respaldo_imagenes';
+
+const NOMBRE_ARCHIVO_SEGURO = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * Nombre de archivo a partir de una uri local de imagen. Devuelve null si no
+ * hay un nombre seguro usable (el archivo se omite en el respaldo).
+ */
+export function nombreImagenDeUri(uri: string): string | null {
+  const sinExtras = uri.split(/[?#]/)[0];
+  const nombre = sinExtras.slice(sinExtras.lastIndexOf('/') + 1);
+  if (!NOMBRE_ARCHIVO_SEGURO.test(nombre)) return null;
+  if (nombre === '.' || nombre === '..') return null;
+  return nombre;
+}

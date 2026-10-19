@@ -13,8 +13,22 @@ let instance: AppDatabase | null = null;
 let sqliteInstance: SQLite.SQLiteDatabase | null = null;
 let ready = false;
 let initError: string | null = null;
+let bloqueoRestauracion = false;
+
+/**
+ * Mientras dure la restauracion nadie puede reabrir la base: si alguien la
+ * reabre entre `closeDb()` y el reemplazo del archivo, esa conexion queda
+ * apuntando al archivo viejo (ya reemplazado) y SQLite empieza a responder
+ * "attempt to write a read-only database".
+ */
+export function bloquearBase(bloqueado: boolean): void {
+  bloqueoRestauracion = bloqueado;
+}
 
 export function getSqlite(): SQLite.SQLiteDatabase {
+  if (bloqueoRestauracion) {
+    throw new Error('Base de datos no disponible durante la restauracion');
+  }
   if (!sqliteInstance) {
     sqliteInstance = SQLite.openDatabaseSync(DB_NAME);
   }

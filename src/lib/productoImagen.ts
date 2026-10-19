@@ -74,3 +74,20 @@ export function guardarImagenDesdeBase64(base64: string): string | null {
     return null;
   }
 }
+
+/**
+ * Escribe en el almacenamiento local una imagen recuperada de un respaldo y
+ * devuelve su uri. El nombre viene del respaldo para que el cambio de uri en
+ * `productos.imagen_uri` sea predecible.
+ */
+export function guardarImagenLocal(nombre: string, datos: Uint8Array): string | null {
+  try {
+    const destino = new File(dirProductos(), nombre);
+    if (destino.exists) destino.delete();
+    destino.create({ intermediates: true });
+    destino.write(datos);
+    return destino.uri;
+  } catch {
+    return null;
+  }
+}

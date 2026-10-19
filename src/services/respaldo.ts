@@ -2,7 +2,7 @@ import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { StorageAccessFramework, writeAsStringAsync } from 'expo-file-system/legacy';
 import * as SQLite from 'expo-sqlite';
 import { eq } from 'drizzle-orm';
-import { closeDb, getDb, getSqlite, rutaBaseDeDatos } from '@/db/client';
+import { bloquearBase, closeDb, getDb, getSqlite, rutaBaseDeDatos } from '@/db/client';
 import { device_meta, sync_meta } from '@/db/schema';
 import { newId, nowIsoUtc } from '@/repositories/base';
 import { useSyncStore } from '@/sync/state/syncStore';
@@ -18,8 +18,11 @@ import {
   proximoRespaldo,
   purgarRespaldos,
   serializarProgramacion,
+  TABLA_IMAGENES_RESPALDO,
+  nombreImagenDeUri,
   type ProgramacionRespaldo,
 } from './respaldoPlan';
+import { guardarImagenLocal } from '@/lib/productoImagen';
 
 const DIR_RESPALDOS = 'respaldos';
 const NOMBRE_TEMPORAL = 'respaldo-temporal.db';
@@ -179,6 +182,7 @@ async function crearRespaldoInterno(): Promise<RespaldoInfo> {
       destDatabase: destinoDb,
     });
     destinoDb.execSync('PRAGMA journal_mode = DELETE;');
+    adjuntarImagenes(destinoDb);
   } catch (error) {
     await destinoDb.closeAsync().catch(() => {});
     borrarSiExiste(destino);
@@ -220,6 +224,110 @@ export async function ejecutarRespaldoProgramado(): Promise<RespaldoInfo | null>
   const ultimo = await leerUltimoProgramado();
   if (!debeEjecutarRespaldo(programacion, new Date(), ultimo)) return null;
   return crearRespaldo();
+}
+
+/** Ejecuta un paso y deja en el log cual fue el que fallo. */
+async function paso<T>(nombre: string, fn: () => Promise<T> | T): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    console.error(`[respaldo] fallo en "${nombre}"`, error);
+    throw error;
+  }
+}
+
+/**
+ * Copia las imagenes referenciadas por `productos.imagen_uri` dentro del
+ * respaldo, en una tabla temporal, para que el archivo sea autocontenido.
+ */
+function adjuntarImagenes(db: SQLite.SQLiteDatabase): void {
+  const filas = getSqlite().getAllSync<{ imagen_uri: string | null }>(
+    'SELECT imagen_uri FROM productos WHERE imagen_uri IS NOT NULL',
+  );
+  const uris = [...new Set(filas.map((f) => f.imagen_uri ?? '').filter((u) => u.length > 0))];
+  if (uris.length === 0) return;
+
+  db.execSync(
+    `CREATE TABLE IF NOT EXISTS ${TABLA_IMAGENES_RESPALDO} ` +
+      '(uri TEXT PRIMARY KEY, nombre TEXT NOT NULL, datos BLOB NOT NULL)',
+  );
+  db.withTransactionSync(() => {
+    for (const uri of uris) {
+      const nombre = nombreImagenDeUri(uri);
+      if (!nombre) continue;
+      try {
+        const archivo = new File(uri);
+        if (!archivo.exists) continue;
+        const datos = archivo.bytesSync();
+        if (datos.length === 0) continue;
+        db.runSync(
+          `INSERT OR REPLACE INTO ${TABLA_IMAGENES_RESPALDO} (uri, nombre, datos) VALUES (?, ?, ?)`,
+          [uri, nombre, datos],
+        );
+      } catch (error) {
+        // Una imagen ilegible no debe impedir guardar el respaldo.
+        console.warn('[respaldo] imagen omitida', uri, error);
+      }
+    }
+  });
+}
+
+/**
+ * Escribe en disco las imagenes que trajeron el respaldo, reescribe
+ * `productos.imagen_uri` a la ruta local (los paths de otro dispositivo no
+ * sirven) y borra la tabla temporal. Nunca falla la restauracion por esto.
+ */
+function restaurarImagenes(db: SQLite.SQLiteDatabase): void {
+  const tabla = TABLA_IMAGENES_RESPALDO;
+  const existe = db.getFirstSync<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+    tabla,
+  );
+  if (!existe) return;
+
+  const filas = db.getAllSync<{ uri: string; nombre: string; datos: Uint8Array }>(
+    `SELECT uri, nombre, datos FROM ${tabla}`,
+  );
+  let restauradas = 0;
+  for (const fila of filas) {
+    try {
+      const local = guardarImagenLocal(fila.nombre, fila.datos);
+      if (!local) continue;
+      if (local !== fila.uri) {
+        db.runSync('UPDATE productos SET imagen_uri = ? WHERE imagen_uri = ?', [local, fila.uri]);
+      }
+      restauradas += 1;
+    } catch (error) {
+      console.warn('[respaldo] imagen no restaurada', fila.uri, error);
+    }
+  }
+  db.execSync(`DROP TABLE ${tabla}`);
+  console.log(`[respaldo] imagenes restauradas: ${restauradas}/${filas.length}`);
+}
+
+/** Loguea estado del archivo de la base y si una reapertura independiente escribe. */
+function registrarDiagnostico(ruta: string): void {
+  try {
+    const archivo = new File(uriDe(ruta));
+    const inf = archivo.info();
+    console.error(`[respaldo] diagnostico: ruta=${ruta} existe=${inf.exists} tam=${inf.size ?? -1}`);
+  } catch (e) {
+    console.error('[respaldo] diagnostico de archivo fallo', e);
+  }
+  try {
+    const corte = ruta.lastIndexOf('/');
+    const db = SQLite.openDatabaseSync(ruta.slice(corte + 1), { useNewConnection: true }, ruta.slice(0, corte));
+    try {
+      db.execSync('PRAGMA user_version');
+      db.execSync('CREATE TABLE IF NOT EXISTS _sondeo_restauracion (x)');
+      db.execSync('DROP TABLE IF EXISTS _sondeo_restauracion');
+      console.error('[respaldo] diagnostico: reapertura independiente ESCRIBE bien');
+    } finally {
+      db.closeSync();
+    }
+  } catch (e) {
+    console.error('[respaldo] diagnostico: reapertura independiente NO escribe', e);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -335,30 +443,53 @@ export async function restaurarRespaldo(origen: OrigenRespaldo): Promise<void> {
     const rutaPrincipal = rutaBaseDeDatos();
     const identidad = await getDb().select().from(device_meta);
 
-    await closeDb();
-
-    // La copia se hace a un archivo al lado y el cambio es un rename: la base
-    // actual no se borra nunca antes de tener la nueva completa, asi que un
-    // disco lleno deja la app arrancando con sus datos de siempre.
-    const destino = new File(uriDe(`${rutaPrincipal}.nuevo`));
-    borrarSiExiste(destino);
+    // Bloqueado hasta tener el archivo nuevo en su lugar: si otro consumidor
+    // reabre la base durante los awaits de abajo, su conexion queda ligada al
+    // archivo viejo (reemplazado) y SQLite falla con "read-only".
+    bloquearBase(true);
     try {
-      await fuente.copy(destino);
-    } catch (error) {
+      await paso('cerrar la base', () => closeDb());
+
+      // La copia se hace a un archivo al lado y el cambio es un rename: la base
+      // actual no se borra nunca antes de tener la nueva completa, asi que un
+      // disco lleno deja la app arrancando con sus datos de siempre.
+      const destino = new File(uriDe(`${rutaPrincipal}.nuevo`));
       borrarSiExiste(destino);
+      try {
+        await paso('copiar el respaldo', () => fuente.copy(destino));
+      } catch (error) {
+        borrarSiExiste(destino);
+        throw error;
+      }
+      // El WAL del archivo viejo tiene que irse antes de poner el nuevo delante.
+      for (const sufijo of ['-wal', '-shm']) {
+        borrarSiExiste(new File(uriDe(`${rutaPrincipal}${sufijo}`)));
+      }
+      await paso('reemplazar la base', () =>
+        destino.move(new File(uriDe(rutaPrincipal)), { overwrite: true }),
+      );
+    } finally {
+      bloquearBase(false);
+    }
+
+    let restaurada;
+    try {
+      restaurada = getDb();
+    } catch (error) {
+      console.error('[respaldo] fallo en "reabrir la base"', error);
+      registrarDiagnostico(rutaPrincipal);
       throw error;
     }
-    // El WAL del archivo viejo tiene que irse antes de poner el nuevo delante.
-    for (const sufijo of ['-wal', '-shm']) {
-      borrarSiExiste(new File(uriDe(`${rutaPrincipal}${sufijo}`)));
-    }
-    destino.move(new File(uriDe(rutaPrincipal)), { overwrite: true });
-
-    const restaurada = getDb();
-    await restaurada.delete(device_meta);
-    if (identidad.length > 0) {
-      await restaurada.insert(device_meta).values(identidad);
-    }
+    await paso('restaurar la identidad', async () => {
+      await restaurada.delete(device_meta);
+      if (identidad.length > 0) {
+        await restaurada.insert(device_meta).values(identidad);
+      }
+    });
+    await paso('restaurar las imagenes', () => {
+      restaurarImagenes(getSqlite());
+      return undefined;
+    });
 
     useSyncStore.getState().resetPeers();
   } finally {
