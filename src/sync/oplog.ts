@@ -1,4 +1,20 @@
+import type { EntityType } from './types';
 import type { OutboxOp } from './protocol';
+
+const ORDEN_APLICACION: Record<EntityType, number> = {
+  cliente: 0,
+  producto: 1,
+  area_venta: 2,
+  promocion: 3,
+  cliente_area_venta: 4,
+  promocion_item: 5,
+  cliente_slot_productos: 6,
+  venta: 7,
+  venta_linea: 8,
+  reposicion: 9,
+  gasto: 10,
+  pago: 11,
+};
 
 /**
  * Operaciones a ofrecer a un par: las posteriores al cursor `fromSeq`,
@@ -20,15 +36,15 @@ export function maxSeq(ops: readonly OutboxOp[]): number {
 }
 
 /**
- * Orden de aplicacion seguro para un lote. El `seq` ya ordena las dependencias
- * (las entidades referenciadas se crean antes), salvo `pago`: puede venir antes
- * que su `venta` si quedo encolado mal, y `pagos.venta_id` tiene FK a `ventas`.
- * Nada depende de un pago, asi que se aplica al final.
+ * Orden de aplicacion seguro para un lote. Se aplican primero entidades sin
+ * dependencias (clientes, productos, areas, promociones) y se dejan al final
+ * las que dependen de otras o no son referenciadas (pagos). Esto evita fallos
+ * por claves foraneas cuando el lote llega incompleto o desordenado.
  */
 export function ordenarParaAplicar(ops: readonly OutboxOp[]): OutboxOp[] {
   return [...ops].sort((a, b) => {
-    const pa = a.entityType === 'pago' ? 1 : 0;
-    const pb = b.entityType === 'pago' ? 1 : 0;
+    const pa = ORDEN_APLICACION[a.entityType] ?? 50;
+    const pb = ORDEN_APLICACION[b.entityType] ?? 50;
     return pa - pb || a.seq - b.seq;
   });
 }
