@@ -98,8 +98,9 @@ function repartirMonto(objetivo: number, lineas: { productoId: string; subtotal:
 
 /**
  * Una promoción es aplicable si el carrito contiene todas las líneas del
- * paquete. Las unidades del paquete se cobran al precio de promoción y las
- * unidades extra a precio de lista. Un paquete no se vende a medias.
+ * paquete. Se aplica por múltiplos completos del paquete: si el paquete es
+ * "2 por 5000" y lleva 4 unidades, se aplican 2 paquetes (2×5000). Las unidades
+ * que no formen un paquete completo se cobran a precio de lista.
  */
 export function promocionesAplicables(
   items: CarritoItem[],
@@ -112,12 +113,47 @@ export function promocionesAplicables(
     const lineas = promo.calculo.lineas;
     if (lineas.length === 0) continue;
 
-    const completa = lineas.every((linea) => (enCarrito.get(linea.productoId) ?? 0) >= linea.cantidad);
-    if (!completa) continue;
+    let paquetes = Number.POSITIVE_INFINITY;
+    for (const linea of lineas) {
+      const disponible = enCarrito.get(linea.productoId) ?? 0;
+      if (disponible < linea.cantidad) {
+        paquetes = 0;
+        break;
+      }
+      paquetes = Math.min(paquetes, Math.floor(disponible / linea.cantidad));
+    }
+    if (!Number.isFinite(paquetes) || paquetes < 1) continue;
 
-    const reparto = repartirMonto(promo.calculo.precioPromocional, lineas);
-    const subtotal = redondear(reparto.reduce((acc, r) => acc + r.montoPromocional, 0));
-    aplicables.push({ ...promo, reparto, subtotal });
+    const lineasEscaladas = lineas.map((linea) => ({
+      productoId: linea.productoId,
+      productoNombre: linea.productoNombre,
+      cantidad: redondear(linea.cantidad * paquetes),
+      precioUnitario: linea.precioUnitario,
+      subtotal: redondear(linea.cantidad * paquetes * linea.precioUnitario),
+    }));
+
+    const precioPromocionalTotal = redondear(promo.calculo.precioPromocional * paquetes);
+    const precioListaEscalado = redondear(lineasEscaladas.reduce((acc, l) => acc + l.subtotal, 0));
+
+    let acumulado = 0;
+    const repartoFinal: RepartoPromocion[] = lineasEscaladas.map((linea, indice) => {
+      const lineaOriginal = lineas.find((l) => l.productoId === linea.productoId);
+      const unidadesCubiertas = redondear((lineaOriginal?.cantidad ?? 0) * paquetes);
+      const monto =
+        indice === lineasEscaladas.length - 1
+          ? redondear(precioPromocionalTotal - acumulado)
+          : redondear((precioPromocionalTotal * linea.subtotal) / precioListaEscalado);
+      acumulado = redondear(acumulado + monto);
+      return {
+        productoId: linea.productoId,
+        unidadesCubiertas,
+        montoPromocional: monto,
+        precioUnitarioEfectivo: unidadesCubiertas > 0 ? redondear(monto / unidadesCubiertas) : 0,
+      };
+    });
+
+    const subtotal = redondear(repartoFinal.reduce((acc, r) => acc + r.montoPromocional, 0));
+    aplicables.push({ ...promo, reparto: repartoFinal, subtotal });
   }
 
   return aplicables;
