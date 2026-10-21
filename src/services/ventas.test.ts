@@ -291,11 +291,31 @@ describe('calcularVenta con promocion activada', () => {
     expect(lineaDe(r, "p1").unidadesLista).toBe(2);
   });
 
-  it('el ahorro es exactamente el del paquete aunque haya unidades extra', () => {
+  it('el ahorro es el de todos los paquetes completos, no solo el primero', () => {
+    // 5 unidades de p1 y 5 de p2 = 5 paquetes completos: 5 × 10 = 50.
     const disponibles = { a: promo('a', 'precio_fijo', 10, { p1: 1, p2: 1 }) };
     const r = calcularVenta([item('p1', 5), item('p2', 5)], { usarPromocion: { a: true } }, disponibles);
-    expect(r.ahorro).toBe(90);
-    expect(r.total).toBe(410);
+    expect(r.ahorro).toBe(450);
+    expect(r.total).toBe(50);
+  });
+
+  it('aplica "2 por 5000" por múltiplos completos', () => {
+    const disponibles = { a: promo('a', 'precio_fijo', 5000, { p1: 2 }) };
+    // 4 unidades = 2 paquetes = 10000 (no 11000).
+    const r4 = calcularVenta([item('p1', 4)], { usarPromocion: { a: true } }, disponibles);
+    expect(r4.total).toBe(10000);
+    expect(r4.lineas[0].unidadesPromocion).toBe(4);
+    expect(r4.lineas[0].unidadesLista).toBe(0);
+
+    // 10 unidades = 5 paquetes = 25000.
+    const r10 = calcularVenta([item('p1', 10)], { usarPromocion: { a: true } }, disponibles);
+    expect(r10.total).toBe(25000);
+
+    // 3 unidades = 1 paquete (5000) + 1 unidad a precio de lista.
+    const r3 = calcularVenta([item('p1', 3)], { usarPromocion: { a: true } }, disponibles);
+    expect(r3.total).toBe(5000 + PRECIOS.p1.precio);
+    expect(r3.lineas[0].unidadesPromocion).toBe(2);
+    expect(r3.lineas[0].unidadesLista).toBe(1);
   });
 
   it('reparte las unidades cubiertas entre varias promos activadas', () => {

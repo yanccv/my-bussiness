@@ -60,10 +60,42 @@ describe('ordenarParaAplicar', () => {
     expect(ordenarParaAplicar(ops).map((o) => o.entityType)).toEqual(['cliente', 'venta', 'pago']);
   });
 
-  it('mantiene el orden por seq entre las ops que no son pago', () => {
+  it('aplica antes las entidades de las que dependen las demás (FK)', () => {
+    // La venta (seq 2) referencia un producto (seq 3): si se respeta el orden
+    // por seq la FK de la línea de venta falla al aplicar.
     const ops = [conTipo(3, 'producto'), conTipo(1, 'cliente'), conTipo(2, 'venta')];
 
-    expect(ordenarParaAplicar(ops).map((o) => o.seq)).toEqual([1, 2, 3]);
+    expect(ordenarParaAplicar(ops).map((o) => o.entityType)).toEqual(['cliente', 'producto', 'venta']);
+  });
+
+  it('ordena la cadena completa de dependencias', () => {
+    const ops = [
+      conTipo(1, 'pago'),
+      conTipo(2, 'venta_linea'),
+      conTipo(3, 'venta'),
+      conTipo(4, 'cliente_slot_productos'),
+      conTipo(5, 'cliente_area_venta'),
+      conTipo(6, 'area_venta'),
+      conTipo(7, 'producto'),
+      conTipo(8, 'cliente'),
+    ];
+
+    expect(ordenarParaAplicar(ops).map((o) => o.entityType)).toEqual([
+      'cliente',
+      'producto',
+      'area_venta',
+      'cliente_area_venta',
+      'cliente_slot_productos',
+      'venta',
+      'venta_linea',
+      'pago',
+    ]);
+  });
+
+  it('mantiene el orden por seq entre ops del mismo tipo', () => {
+    const ops = [conTipo(5, 'cliente'), conTipo(1, 'cliente'), conTipo(3, 'cliente')];
+
+    expect(ordenarParaAplicar(ops).map((o) => o.seq)).toEqual([1, 3, 5]);
   });
 
   it('no muta el arreglo de entrada', () => {

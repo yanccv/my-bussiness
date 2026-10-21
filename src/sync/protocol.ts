@@ -1,6 +1,16 @@
 import type { Action, EntityType } from './types';
 
-export const PROTOCOL_VERSION = 1;
+/**
+ * v2: el stream de OPS es paginado. `OPS` lleva `hasMore` y el receptor pide
+ * el siguiente lote con otro `PULL`. En v1 el emisor mandaba un unico lote y
+ * se acababa: con mas de `maxBatch` ops (55 clientes + areas + slots) el par
+ * recibia solo las primeras 100 y el resto nunca viajaba.
+ *
+ * v2 tambien cambia la respuesta a `PULL` cuando no hay nada que enviar: pasa
+ * a ser un `OPS` vacio con `hasMore=false` (fin de stream) en lugar de un `ACK`.
+ * Asi el `ACK` significa siempre una sola cosa: "aplique tus ops hasta seq X".
+ */
+export const PROTOCOL_VERSION = 2;
 
 const HEADER_BYTES = 5; // flags (u8) + longitud (u32 big-endian)
 const FLAG_COMPRESSED = 0b1;
@@ -46,6 +56,12 @@ export interface PullMessage {
 export interface OpsMessage {
   type: 'OPS';
   ops: OutboxOp[];
+  /**
+   * true = el emisor tiene mas ops para este par despues de este lote, y
+   * espera un `PULL` de continuacion. false = este fue el ultimo lote.
+   * Un `OPS` vacio con `hasMore=false` significa "no tengo nada para vos".
+   */
+  hasMore?: boolean;
 }
 
 export interface AckMessage {

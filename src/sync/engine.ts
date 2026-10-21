@@ -1,4 +1,4 @@
-import type { SyncMessage, OutboxOp, AckMessage as AckT, HelloAckMessage as HelloAckT, HelloMessage as HelloT, OpsMessage as OpsT, PullMessage as PullT } from './protocol';
+import type { SyncMessage, OutboxOp, AckMessage as AckT, ByeMessage as ByeT, HelloAckMessage as HelloAckT, HelloMessage as HelloT, OpsMessage as OpsT, PullMessage as PullT } from './protocol';
 import { FrameDecoder, MAX_FRAME_BYTES, PROTOCOL_VERSION, encodeMessage, isProtocolCompatible } from './protocol';
 import { opsParaEnviar, ordenarParaAplicar } from './oplog';
 import { getDeviceId } from './peers';
@@ -26,13 +26,17 @@ export interface RunSyncResult {
  * Arma un lote de ops que quepa en un frame: corta por `maxBatch` y por tamano
  * aproximado, para que una op pesada (p.ej. con imagen en base64) no reviente
  * el frame. Siempre incluye la primera op, aunque sola supere el presupuesto.
+ *
+ * `hasMore` dice si quedaron ops fuera del lote: el receptor lo usa para pedir
+ * el siguiente con otro `PULL`. Sin esto la sincronizacion se cortaba en el
+ * primer lote (100 ops) y el resto nunca viajaba.
  */
 function batchParaEnviar(
   localOps: OutboxOp[],
   fromSeq: number,
   peerDeviceId: string,
   maxBatch: number,
-): OutboxOp[] {
+): { ops: OutboxOp[]; hasMore: boolean } {
   const candidates = opsParaEnviar(localOps, fromSeq, peerDeviceId);
   const budget = MAX_FRAME_BYTES - 64 * 1024;
   const batch: OutboxOp[] = [];
@@ -44,7 +48,7 @@ function batchParaEnviar(
     batch.push(op);
     used += size;
   }
-  return batch;
+  return { ops: batch, hasMore: batch.length < candidates.length };
 }
 
 export async function runSync(
@@ -65,17 +69,21 @@ export async function runSync(
   const decoder = new FrameDecoder();
 
   const received: OutboxOp[] = [];
+  const sentOps: OutboxOp[] = [];
   const conflicts: SyncConflict[] = [];
   let appliedThroughSeq = store.getCursor(peerDeviceId);
 
   let resolver: ((v: RunSyncResult) => void) | null = null;
   let rejecter: ((e: Error) => void) | null = null;
+  let finished = false;
   const done = new Promise<RunSyncResult>((res, rej) => {
     resolver = res;
     rejecter = rej;
   });
 
   function reject(e: Error) {
+    if (finished) return;
+    finished = true;
     if (rejecter) {
       rejecter(e);
       rejecter = null;
@@ -93,17 +101,24 @@ export async function runSync(
   const unsubPeer = transport.onPeer((state) => {
     if (state === 'disconnected' && !peerGone) {
       peerGone = true;
-      console.log(`[sync:${role}] peer desconectado`);
-      reject(new Error('peer desconectado'));
+      // Damos margen a que lleguen los ultimos frames (ACK/BYE) que el peer
+      // emitio justo antes de cerrar el socket: si no, una sincronizacion
+      // completa se reportaria como 'peer desconectado'.
+      setTimeout(() => {
+        if (!finished) reject(new Error('peer desconectado'));
+      }, 500);
     }
   });
 
   let helloFrom: string | null = null;
-  let lastSentOpIds: string[] = [];
-  // Acabamos de enviar OPS y aún no sabemos si el peer las recibió.
-  let pendingOpsAck = false;
-  // El peer nos ha enviado OPS en esta sesión (distinta de su respuesta a PULL).
-  let peerSentOps = false;
+  // Ops que enviamos y que el peer todavia no confirmo (seq -> operationId).
+  const pendingSent = new Map<number, string>();
+  // El peer ya no tiene mas ops para nosotros (recibimos OPS con hasMore=false).
+  let peerExhausted = false;
+  // Ya enviamos nuestro ultimo lote (hasMore=false) o un OPS vacio.
+  let sentLastBatch = false;
+  // Cursor de nuestras ops confirmado por el peer.
+  let confirmedThrough = 0;
 
   function send(msg: SyncMessage) {
     transport.send(encodeMessage(msg)).catch(() => {});
@@ -113,12 +128,27 @@ export async function runSync(
     return helloFrom ?? peerDeviceId;
   }
 
+  /**
+   * Cierra el intercambio solo cuando las dos direcciones terminaron:
+   * - el peer ya no tiene mas ops para nosotros (`peerExhausted`),
+   * - nosotros ya enviamos nuestro ultimo lote (`sentLastBatch`),
+   * - el peer confirmo TODAS nuestras ops (`pendingSent` vacio).
+   */
+  function maybeFinish() {
+    if (!peerExhausted) return;
+    if (!sentLastBatch) return;
+    if (pendingSent.size > 0) return;
+    send({ type: 'BYE', reason: 'ok' } as ByeT);
+    resolve(peerKey());
+  }
+
   function handle(msg: SyncMessage) {
     console.log(`[sync:${role}] recv ${msg.type}`);
     if (msg.type === 'HELLO') {
       helloFrom = (msg as HelloT).deviceId;
       if (!isProtocolCompatible((msg as HelloT).protocolVersion)) {
-        send({ type: 'BYE', reason: 'incompatible-protocol' });
+        send({ type: 'BYE', reason: 'incompatible-protocol' } as ByeT);
+        reject(new Error('protocolo incompatible: actualiza la app en los dos dispositivos'));
         return;
       }
       send({
@@ -134,6 +164,11 @@ export async function runSync(
     }
     if (msg.type === 'HELLO_ACK') {
       const ackFrom = (msg as HelloAckT).deviceId;
+      if (!isProtocolCompatible((msg as HelloAckT).protocolVersion)) {
+        send({ type: 'BYE', reason: 'incompatible-protocol' } as ByeT);
+        reject(new Error('protocolo incompatible: actualiza la app en los dos dispositivos'));
+        return;
+      }
       if (!helloFrom) helloFrom = ackFrom;
       appliedThroughSeq = store.getCursor(ackFrom);
       send({ type: 'PULL', fromSeq: appliedThroughSeq } as PullT);
@@ -141,75 +176,112 @@ export async function runSync(
     }
     if (msg.type === 'PULL') {
       const fromSeq = (msg as PullT).fromSeq;
-      const toSend = batchParaEnviar(localOps, fromSeq, peerKey(), maxBatch);
-      if (toSend.length) {
-        lastSentOpIds = toSend.map((op) => op.operationId);
-        pendingOpsAck = true;
-        send({ type: 'OPS', ops: toSend } as OpsT);
+      const { ops, hasMore } = batchParaEnviar(localOps, fromSeq, peerKey(), maxBatch);
+      if (ops.length > 0) {
+        for (const op of ops) pendingSent.set(op.seq, op.operationId);
+        sentOps.push(...ops);
+        // "Ya mandamos nuestro ultimo lote" es un hecho monotono: un PULL
+        // atrasado no puede deshacerlo.
+        if (!hasMore) sentLastBatch = true;
+        send({ type: 'OPS', ops, hasMore } as OpsT);
       } else {
-        send({ type: 'ACK', appliedThroughSeq: store.getCursor(peerKey()) } as AckT);
+        // No hay nada que enviar: un OPS vacio con hasMore=false es el fin de
+        // stream. Antes esto era un ACK y se confundia con la confirmacion de
+        // nuestras propias ops (el peer cerraba antes de tiempo y se perdian
+        // los lotes siguientes).
+        sentLastBatch = true;
+        send({ type: 'OPS', ops: [], hasMore: false } as OpsT);
       }
       return;
     }
     if (msg.type === 'OPS') {
-      peerSentOps = true;
-      for (const op of ordenarParaAplicar((msg as OpsT).ops)) {
+      const lote = (msg as OpsT).ops ?? [];
+      // Un lote vacio nunca continua el stream: evita un PULL infinito.
+      const more = (msg as OpsT).hasMore === true && lote.length > 0;
+      for (const op of ordenarParaAplicar(lote)) {
         received.push(op);
-        const res = applyOp(op, store);
-        if (res.conflicts.length) {
-          conflicts.push(...res.conflicts);
-          continue;
+        try {
+          const res = applyOp(op, store);
+          if (res.conflicts.length) {
+            conflicts.push(...res.conflicts);
+          } else {
+            for (const ap of res.applied) {
+              store.markApplied(ap as any);
+            }
+          }
+        } catch (e) {
+          // Una op que falla (clave foranea, dato invalido) no puede abortar el
+          // lote: el resto de las ops son validas y hay que conservarlas. Se
+          // registra como conflicto para resolverlo a mano.
+          const fallo: SyncConflict = {
+            entityType: op.entityType,
+            entityId: op.entityId,
+            reason: 'apply-error',
+            localUpdatedAt: null,
+            remoteUpdatedAt: null,
+            localPayload: null,
+            remotePayload: op.payload,
+            remoteOp: op,
+          };
+          conflicts.push(fallo);
+          try {
+            store.recordConflict(fallo);
+          } catch {}
+          console.log(`[sync:${role}] error aplicando ${op.entityType}/${op.entityId}: ${String(e)}`);
         }
-        for (const ap of res.applied) {
-          store.markApplied(ap as any);
-        }
-        // Cuenta como procesada aunque fuera un duplicado (dedupe por operationId):
-        // el cursor es "hasta donde procese", no "hasta donde inserte".
+        // El cursor avanza siempre: si la op quedo en conflicto o fallo, volver
+        // a pedirla traeria el mismo error una y otra vez. El conflicto queda
+        // registrado para resolverlo desde la UI.
         appliedThroughSeq = Math.max(appliedThroughSeq, op.seq);
       }
       // Persistimos cuanto hemos aplicado de ESTE par: es el cursor que enviaremos
       // en el proximo PULL (`fromSeq`) para que no nos repita sus ops.
       store.setCursor(peerKey(), appliedThroughSeq);
       send({ type: 'ACK', appliedThroughSeq } as AckT);
-      // Si no tenemos ops propias pendientes de confirmar, el intercambio ya
-      // terminó: no esperaremos un ACK que quizá nunca llegue (el peer pudo
-      // haber completado primero). Evita el falso 'peer desconectado' del host.
-      if (lastSentOpIds.length === 0) {
-        resolve(peerKey());
+      if (more) {
+        // Paginacion: pedimos el siguiente lote. Sin esto solo viajaba el
+        // primer bloque de `maxBatch` ops y el resto se quedaba en el emisor.
+        send({ type: 'PULL', fromSeq: appliedThroughSeq } as PullT);
+      } else {
+        peerExhausted = true;
+        maybeFinish();
       }
       return;
     }
     if (msg.type === 'ACK') {
-      // El peer manda un ACK tanto respondiendo a nuestro PULL (si no tiene ops
-      // propias) como tras aplicar nuestros OPS. Si acabamos de enviar OPS y el
-      // peer no nos ha mandado las suyas, este primer ACK es la respuesta a
-      // nuestro PULL, no la confirmacion de las nuestras: cerrar aqui marcaria
-      // como enviadas ops que aun viajan por el socket (medido: ~13 MB de OPS
-      // truncados al destruir la conexion).
-      if (pendingOpsAck && !peerSentOps) {
-        pendingOpsAck = false;
-        return;
+      // El ACK confirma Nuestras ops (un ACK por lote recibido). Marcamos como
+      // enviadas las que el peer ya proceso.
+      const through = (msg as AckT).appliedThroughSeq;
+      if (through > confirmedThrough) confirmedThrough = through;
+      const confirmadas: string[] = [];
+      for (const [seq, id] of pendingSent) {
+        if (seq <= confirmedThrough) {
+          confirmadas.push(id);
+          pendingSent.delete(seq);
+        }
       }
-      const targetKey = peerKey();
-      if (lastSentOpIds.length > 0) {
-        store.markSent(lastSentOpIds);
-        lastSentOpIds = [];
-      }
-      pendingOpsAck = false;
-      resolve(targetKey);
+      if (confirmadas.length) store.markSent(confirmadas);
+      maybeFinish();
       return;
     }
     if (msg.type === 'BYE') {
+      const reason = (msg as ByeT).reason;
+      if (reason === 'incompatible-protocol') {
+        reject(new Error('protocolo incompatible: actualiza la app en los dos dispositivos'));
+        return;
+      }
       resolve(peerKey());
       return;
     }
   }
 
   function resolve(targetKey: string) {
+    if (finished) return;
+    finished = true;
     unsubFrame();
     unsubPeer();
     if (resolver) {
-      resolver({ sent: [], received, appliedThroughSeq: store.getCursor(targetKey), conflicts, peerId: targetKey });
+      resolver({ sent: sentOps, received, appliedThroughSeq: store.getCursor(targetKey), conflicts, peerId: targetKey });
       resolver = null;
       rejecter = null;
     }

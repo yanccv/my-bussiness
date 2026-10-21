@@ -142,7 +142,14 @@ describe('runSync · cursor por par', () => {
     const pull = transport.sent.find((m) => m.type === 'PULL');
     expect(pull).toMatchObject({ type: 'PULL', fromSeq: 7 });
 
-    transport.emit({ type: 'ACK', appliedThroughSeq: 0 });
+    // El par nos pide nuestras ops: no tenemos ninguna, asi que respondemos con
+    // un OPS vacio (fin de stream).
+    transport.emit({ type: 'PULL', fromSeq: 0 });
+
+    // El par no tiene ops para nosotros: en v2 lo avisa con un OPS vacio
+    // (hasMore=false). Antes era un ACK, que se confundia con la confirmacion
+    // de nuestras propias ops.
+    transport.emit({ type: 'OPS', ops: [], hasMore: false });
     await done;
   });
 });
@@ -158,7 +165,7 @@ describe('runSync · ACK del par a nuestro PULL vs confirmación de nuestras OPS
     seq: 1,
   };
 
-  it('no cierra ni marca como enviadas las OPS con el ACK que responde a nuestro PULL', async () => {
+  it('no cierra con el ACK de confirmación: espera a que el par agote su stream', async () => {
     const { store } = makeStore();
     const markSentCalls: string[][] = [];
     (store as any).markSent = (ids: string[]) => markSentCalls.push(ids);
@@ -185,18 +192,17 @@ describe('runSync · ACK del par a nuestro PULL vs confirmación de nuestras OPS
     transport.emit({ type: 'PULL', fromSeq: 0 });
     expect(transport.sent.filter((m) => m.type === 'OPS').length).toBe(1);
 
-    // El par no tenía ops propias, así que su primer ACK responde a nuestro PULL
-    // y llega ANTES de que haya recibido/nuestras OPS. No debemos cerrar.
-    transport.emit({ type: 'ACK', appliedThroughSeq: 0 });
+    // El peer confirma que aplicó nuestras OPS: las marca como enviadas pero
+    // todavía puede tener más ops para nosotros, así que no cerramos.
+    transport.emit({ type: 'ACK', appliedThroughSeq: 1 });
     await tick();
     expect(resolved).toBe(false);
-    expect(markSentCalls).toEqual([]);
+    expect(markSentCalls).toEqual([['mine-1']]);
 
-    // Ahora el par confirma que aplicó nuestras OPS: sí es el cierre.
-    transport.emit({ type: 'ACK', appliedThroughSeq: 1 });
+    // El par agota su stream (OPS vacio): ahora sí cerramos.
+    transport.emit({ type: 'OPS', ops: [], hasMore: false });
     await done;
     expect(resolved).toBe(true);
-    expect(markSentCalls).toEqual([['mine-1']]);
   });
 
   it('cierra con el primer ACK cuando el par sí nos manda sus OPS', async () => {
@@ -234,6 +240,7 @@ describe('runSync · ACK del par a nuestro PULL vs confirmación de nuestras OPS
           seq: 7,
         },
       ],
+      hasMore: false,
     });
     // El ACK que llega ahora confirma NUESTRAS ops (el par ya nos había mandado
     // las suyas, así que no hay que distinguirlo de un ACK de PULL).

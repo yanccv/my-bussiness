@@ -68,34 +68,6 @@ function cantidadesPorProducto(items: CarritoItem[]): Map<string, number> {
   return map;
 }
 
-function repartirMonto(objetivo: number, lineas: { productoId: string; subtotal: number; cantidad: number }[]): RepartoPromocion[] {
-  const precioLista = redondear(lineas.reduce((acc, l) => acc + l.subtotal, 0));
-
-  if (precioLista <= 0) {
-    return lineas.map((l) => ({
-      productoId: l.productoId,
-      unidadesCubiertas: l.cantidad,
-      montoPromocional: 0,
-      precioUnitarioEfectivo: 0,
-    }));
-  }
-
-  let acumulado = 0;
-  return lineas.map((linea, indice) => {
-    const monto =
-      indice === lineas.length - 1
-        ? redondear(objetivo - acumulado)
-        : redondear((objetivo * linea.subtotal) / precioLista);
-    acumulado = redondear(acumulado + monto);
-    return {
-      productoId: linea.productoId,
-      unidadesCubiertas: linea.cantidad,
-      montoPromocional: monto,
-      precioUnitarioEfectivo: linea.cantidad > 0 ? redondear(monto / linea.cantidad) : 0,
-    };
-  });
-}
-
 /**
  * Una promoción es aplicable si el carrito contiene todas las líneas del
  * paquete. Se aplica por múltiplos completos del paquete: si el paquete es
@@ -139,10 +111,14 @@ export function promocionesAplicables(
     const repartoFinal: RepartoPromocion[] = lineasEscaladas.map((linea, indice) => {
       const lineaOriginal = lineas.find((l) => l.productoId === linea.productoId);
       const unidadesCubiertas = redondear((lineaOriginal?.cantidad ?? 0) * paquetes);
+      // Un paquete sin precio de lista se cobra en cero, nunca mas: la promo
+      // no puede inventar un precio mayor al de lista.
       const monto =
-        indice === lineasEscaladas.length - 1
-          ? redondear(precioPromocionalTotal - acumulado)
-          : redondear((precioPromocionalTotal * linea.subtotal) / precioListaEscalado);
+        precioListaEscalado <= 0
+          ? 0
+          : indice === lineasEscaladas.length - 1
+            ? redondear(precioPromocionalTotal - acumulado)
+            : redondear((precioPromocionalTotal * linea.subtotal) / precioListaEscalado);
       acumulado = redondear(acumulado + monto);
       return {
         productoId: linea.productoId,

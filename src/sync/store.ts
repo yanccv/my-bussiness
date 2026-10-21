@@ -5,7 +5,7 @@ import { newId, nowIsoUtc } from '@/repositories/base';
 import type { AppliedOp } from '@/db/schema';
 import type { OutboxOp, SyncMessage } from './protocol';
 
-export type ConflictReason = 'pending-local-change' | 'timestamp-overlap';
+export type ConflictReason = 'pending-local-change' | 'timestamp-overlap' | 'apply-error';
 
 export interface SyncConflict {
   entityType: string;

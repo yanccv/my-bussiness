@@ -151,15 +151,41 @@ y `enqueueOutboxSync` para los reenvíos, igual que el resto del proyecto.
 HELLO      { protocolVersion, schemaVersion, deviceId, appVersion }
 HELLO_ACK  { protocolVersion, schemaVersion, deviceId, appVersion }
 PULL       { fromSeq }            # "mándame tus ops con seq > fromSeq"
-OPS        { ops: OutboxOp[] }    # lote paginado/chunkeado
-ACK        { appliedThroughSeq }  # cursor confirmado por el receptor
-BYE        { reason }
+OPS        { ops: OutboxOp[], hasMore }  # lote paginado; hasMore = "hay más"
+ACK        { appliedThroughSeq }  # "apliqué tus ops hasta seq X"
+BYE        { reason }             # 'ok' = intercambio completo | 'incompatible-protocol'
 ```
 
 - **Framing** sobre stream: prefijo de longitud (u32 big-endian) + JSON UTF-8,
   con gzip opcional. Chunk máximo configurable.
 - **Reanudable**: si se corta, se reintenta desde el último cursor confirmado.
 - `protocolVersion` / `schemaVersion` incompatibles → se rechaza con `BYE`.
+
+### Paginación del stream de ops (protocolo v2)
+
+En v1 el emisor respondía a un `PULL` con **un único lote** (`maxBatch = 100`)
+y no había forma de pedir el siguiente: con 55 clientes (más áreas, slots y
+ventas) el par recibía solo las primeras 100 ops y el resto nunca viajaba
+(medido: cursor del par clavado en «hasta seq 100»).
+
+v2 lo resuelve:
+
+- `OPS` lleva `hasMore`: el emisor avisa si quedan ops para ese par.
+- El receptor, tras aplicar un lote con `hasMore=true`, manda **otro `PULL`**
+  con `fromSeq = appliedThroughSeq` y sigue acumulando hasta el último lote.
+- La respuesta a un `PULL` sin nada que enviar es un `OPS` **vacío** con
+  `hasMore=false` (fin de stream). En v1 era un `ACK`, que se confundía con la
+  confirmación de las propias ops: el par cerraba antes de tiempo y se perdían
+  los lotes siguientes.
+- `ACK` significa una sola cosa: «apliqué tus ops hasta `appliedThroughSeq`».
+- La sesión termina con `BYE { reason: 'ok' }` cuando **las dos** direcciones
+  terminaron: el par ya no tiene más ops, ya mandamos nuestro último lote y el
+  par confirmó todas las nuestras. Antes cada lado cerraba por su cuenta y se
+  truncaba lo que estaba en vuelo (~13 MB medidos).
+
+`protocolVersion` pasó a **2**: un par con la app vieja y otro con la nueva ya
+no hacen sync parcial en silencio, se rechazan con `BYE incompatible-protocol`.
+Hay que actualizar la app en **los dos** dispositivos.
 
 ## Aplicación y conflictos
 
@@ -170,6 +196,17 @@ BYE        { reason }
 - Desempate de timestamps iguales: `origin_device_id` (gana el menor
   lexicográfico). No confiar solo en el reloj del dispositivo.
 - Tras resolver, se encola una nueva operación local (se propaga al resto).
+
+### Orden de aplicación (claves foráneas)
+
+Dentro de un lote las ops se aplican por dependencia, no por `seq`:
+`cliente` → `producto` → `area_venta` → `promocion` → `cliente_area_venta` →
+`promocion_item` → `cliente_slot_productos` → `venta` → `venta_linea` →
+`reposicion` → `gasto` → `pago`. El `seq` solo desempata dentro del mismo tipo.
+
+Además, **una op que falla no aborta el lote**: se registra como conflicto con
+motivo `apply-error` y el resto del lote se aplica igual. El cursor avanza
+igual, así el par no vuelve a pedir la op que falla en bucle.
 
 ## Stock (regla clave)
 
