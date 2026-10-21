@@ -65,9 +65,12 @@ export async function sincronizarAhora(params: SincronizarParams): Promise<RunSy
       // puede pesar varios MB (medido: ~13 MB de OPS en un frame). Con el
       // default de cliente (5 s) el motor agotaría el tiempo esperando la
       // confirmación de sus propias OPS, así que damos aire en ambos roles.
+      // Por LAN también se sube: con la paginación el par ahora recibe TODAS
+      // las ops (no solo el primer lote de 100), así que la transferencia
+      // completa puede tardar bastante más que antes.
       ...(params.transportId === 'bluetooth-classic'
         ? { timeoutMs: 180000 }
-        : { timeoutMs: 60000 }),
+        : { timeoutMs: 120000 }),
     });
 
     const peerId = result.peerId;
