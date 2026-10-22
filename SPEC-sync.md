@@ -208,6 +208,20 @@ Además, **una op que falla no aborta el lote**: se registra como conflicto con
 motivo `apply-error` y el resto del lote se aplica igual. El cursor avanza
 igual, así el par no vuelve a pedir la op que falla en bucle.
 
+### Fechas de negocio en el payload
+
+El instante en que se aplica una op (`at`) **no es** la fecha del hecho. Cada
+payload que tiene fecha propia la lleva explícita y el receptor la usa:
+
+- `venta` → `fecha_venta` (además `estado` y `notas`).
+- `pago` → `fecha_pago` (además `metodo` y `notas`).
+- `gasto` → `fecha_gasto`; `reposicion` → `fecha`.
+
+Si una op vieja no trae el campo se cae a `at` (compatibilidad), pero el emisor
+siempre debe incluirlo. Nunca derivar la fecha de negocio del momento del sync:
+un dispositivo puede estar offline días y los reportes por día quedarían
+corridos.
+
 ## Stock (regla clave)
 
 - `productos.stock` es un **valor absoluto**; sincronizarlo provoca *lost update*

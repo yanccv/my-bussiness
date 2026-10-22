@@ -42,7 +42,7 @@ export function applyEntityOp(op: OutboxOp, store: SyncStore, at: string): void 
             venta_id: p.venta_id,
             cliente_id: p.cliente_id ?? null,
             monto: p.monto ?? 0,
-            fecha_pago: at,
+            fecha_pago: p.fecha_pago ?? at,
             metodo: p.metodo ?? null,
             notas: p.notas ?? null,
             created_at: at,

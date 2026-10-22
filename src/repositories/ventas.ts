@@ -118,6 +118,9 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
           tipo: input.tipo,
           total,
           saldo,
+          estado,
+          fecha_venta: now,
+          notas: input.notas ?? null,
           abono_inicial: abono,
           lineas: input.lineas.map((l) => ({
             producto_id: l.productoId,
@@ -152,7 +155,15 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
           entity_type: 'pago',
           entity_id: pagoId,
           action: 'create',
-          payload: { id: pagoId, venta_id: id, cliente_id: input.clienteId, monto: abono },
+          payload: {
+            id: pagoId,
+            venta_id: id,
+            cliente_id: input.clienteId,
+            monto: abono,
+            fecha_pago: now,
+            metodo: null,
+            notas: 'Abono inicial',
+          },
         },
         tx,
       );
