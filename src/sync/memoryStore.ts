@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { AppDatabase } from '@/db/client';
 import { areas_venta, cliente_area_venta, cliente_slot_productos, clientes, gasto_lineas, gastos, outbox, productos, promocion_items, promociones, reposicion_lineas, reposiciones, sync_meta, venta_lineas, ventas } from '@/db/schema';
 import { newId, nowIsoUtc } from '@/repositories/base';
+import { estadoDesdeSaldo } from '@/services/ventas';
 import { yaAplicada } from '@/repositories/syncApplied';
 import { guardarImagenDesdeBase64 } from '@/lib/productoImagen';
 import { getCursor as getPeerCursor, parseCursor, setCursor as setPeerCursor } from './peers';
@@ -62,15 +63,17 @@ export function createDbStore(db: AppDatabase): SyncStore {
     },
     createVentaFromRemote(payload: any, at: string) {
       const id = payload.id;
+      const tipo = payload.tipo ?? 'credito';
+      const saldo = typeof payload.saldo === 'number' ? payload.saldo : tipo === 'credito' ? (payload.total ?? 0) : 0;
       db.insert(ventas)
         .values({
           id,
           cliente_id: payload.cliente_id,
           area_venta_id: payload.area_venta_id ?? null,
-          tipo: payload.tipo ?? 'credito',
-          estado: payload.estado ?? 'abierta',
+          tipo,
+          estado: payload.estado ?? estadoDesdeSaldo(tipo, saldo),
           total: payload.total ?? 0,
-          saldo: payload.saldo ?? payload.total ?? 0,
+          saldo,
           fecha_venta: payload.fecha_venta ?? at,
           notas: payload.notas ?? null,
           created_at: at,

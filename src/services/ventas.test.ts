@@ -12,6 +12,7 @@ import {
   stockTrasVender,
   saldoInicial,
   estadoInicial,
+  estadoDesdeSaldo,
   type Carrito,
   type CarritoItem,
   type LineaResumen,
@@ -128,6 +129,20 @@ describe('saldoInicial y estadoInicial', () => {
   it('contado siempre queda cerrada sin saldo', () => {
     expect(saldoInicial('contado', 100, 30)).toBe(0);
     expect(estadoInicial('contado', 100, 30)).toBe('cerrada');
+  });
+});
+
+describe('estadoDesdeSaldo', () => {
+  it('contado cierra sin importar el saldo', () => {
+    expect(estadoDesdeSaldo('contado', 0)).toBe('cerrada');
+    expect(estadoDesdeSaldo('contado', 120)).toBe('cerrada');
+  });
+
+  it('credito cierra solo cuando no queda deuda', () => {
+    expect(estadoDesdeSaldo('credito', 0)).toBe('cerrada');
+    expect(estadoDesdeSaldo('credito', 0.004)).toBe('cerrada');
+    expect(estadoDesdeSaldo('credito', 0.01)).toBe('abierta');
+    expect(estadoDesdeSaldo('credito', 100)).toBe('abierta');
   });
 });
 

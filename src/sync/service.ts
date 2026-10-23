@@ -9,7 +9,7 @@ import { createDbStore } from '@/sync/memoryStore';
 import { applyEntityOp } from '@/sync/apply';
 import { conFechasDeNegocio, fechasDeLaBase } from '@/sync/payloadFechas';
 import { createTransport, type TransportId } from '@/sync/transport';
-import { resetCursors, resetCursorsParaRepararFechas } from '@/sync/peers';
+import { resetCursors, resetCursorsParaRepararOps } from '@/sync/peers';
 import type { OutboxOp } from '@/sync/protocol';
 import { useSyncStore } from './state/syncStore';
 
@@ -56,8 +56,9 @@ export async function sincronizarAhora(params: SincronizarParams): Promise<RunSy
   try {
     const db = getDb();
     // Una sola vez tras actualizar la app: los cursores vuelven a 0 para que el
-    // par reenvie su op-log y el receptor corrija las fechas ya aplicadas.
-    resetCursorsParaRepararFechas(db);
+    // par reenvie su op-log y el receptor corrija las ops ya aplicadas (fecha y
+    // estado de cobro).
+    resetCursorsParaRepararOps(db);
     const dbStore = createDbStore(db);
     // Las ops encoladas por versiones viejas no llevan la fecha del hecho; se
     // completa con la fila local para que el par no use la hora del sync.

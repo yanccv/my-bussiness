@@ -1,5 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
+import type { AppDatabase } from '@/db/client';
 import { nowIsoUtc } from '@/repositories/base';
+import { redondear } from '@/services/promociones';
+import { estadoDesdeSaldo, type TipoVenta } from '@/services/ventas';
 import { marcarAplicada } from '@/repositories/syncApplied';
 import type { NewAppliedOp } from '@/db/schema';
 import { gastos, pagos, reposiciones, ventas } from '@/db/schema';
@@ -11,6 +14,35 @@ const CRITICAL = new Set(['venta', 'pago', 'gasto', 'reposicion']);
 
 export function isCriticalEntity(t: string): boolean {
   return CRITICAL.has(t);
+}
+
+/**
+ * Recalcula `saldo`/`estado` de una venta desde su libro de pagos local. El
+ * saldo de una venta a credito nunca se confia al payload: los pagos pueden
+ * haberse registrado en otro dispositivo o llegar en otra op, y una venta de
+ * contado no tiene pagos pero igual nace cerrada.
+ */
+function recalcularVentaDePago(db: AppDatabase, ventaId: string, at: string): void {
+  const venta = db
+    .select({ tipo: ventas.tipo, total: ventas.total, estado: ventas.estado })
+    .from(ventas)
+    .where(eq(ventas.id, ventaId))
+    .get();
+  if (!venta || venta.estado === 'anulada') return;
+
+  const abonos = db
+    .select({ monto: pagos.monto })
+    .from(pagos)
+    .where(and(eq(pagos.venta_id, ventaId), isNull(pagos.deleted_at)))
+    .all();
+  const pagado = abonos.reduce((acc, p) => acc + (p.monto ?? 0), 0);
+  const tipo = venta.tipo as TipoVenta;
+  const saldo = tipo === 'credito' ? Math.max(0, redondear(venta.total - pagado)) : 0;
+
+  db.update(ventas)
+    .set({ saldo, estado: estadoDesdeSaldo(tipo, saldo), updated_at: at })
+    .where(eq(ventas.id, ventaId))
+    .run();
 }
 
 /** Aplica el payload de una op a la entidad, sin chequear conflictos. */
@@ -53,6 +85,7 @@ export function applyEntityOp(op: OutboxOp, store: SyncStore, at: string): void 
           })
           .onConflictDoUpdate({ target: pagos.id, set: { updated_at: at } })
           .run();
+        if (typeof p.venta_id === 'string') recalcularVentaDePago(db, p.venta_id, at);
       }
       break;
     case 'gasto':
@@ -95,26 +128,31 @@ export function applyEntityOp(op: OutboxOp, store: SyncStore, at: string): void 
 
 /**
  * Una op ya aplicada no se vuelve a aplicar (evita duplicar lineas y movimientos
- * de stock), pero su fecha de negocio si se puede corregir: las ops encoladas
- * por versiones viejas no la llevaban y el receptor habia estampado la hora del
- * sync. Solo se toca la columna de fecha, nunca plata ni stock.
+ * de stock), pero sus datos de negocio si se pueden corregir: las ops encoladas
+ * por versiones viejas no llevaban la fecha del hecho ni el estado de cobro, y
+ * el receptor habia estampado la hora del sync y dejado toda venta `abierta`.
+ * Se corrige la fecha y se recalcula saldo/estado desde el libro de pagos local;
+ * nunca se re-insertan lineas ni se mueve stock.
  */
-function repararFechaDeNegocio(op: OutboxOp, store: SyncStore): void {
+function repararOpAplicada(op: OutboxOp, store: SyncStore): void {
   if (op.action !== 'create') return;
   const p = op.payload as any;
   if (!p || typeof p !== 'object') return;
   const db = store.db;
+  const at = nowIsoUtc();
 
   switch (op.entityType) {
     case 'venta':
       if (typeof p.fecha_venta === 'string') {
         db.update(ventas).set({ fecha_venta: p.fecha_venta }).where(eq(ventas.id, op.entityId)).run();
       }
+      recalcularVentaDePago(db, op.entityId, at);
       break;
     case 'pago':
       if (typeof p.fecha_pago === 'string') {
         db.update(pagos).set({ fecha_pago: p.fecha_pago }).where(eq(pagos.id, op.entityId)).run();
       }
+      if (typeof p.venta_id === 'string') recalcularVentaDePago(db, p.venta_id, at);
       break;
     case 'gasto':
       if (typeof p.fecha_gasto === 'string') {
@@ -135,7 +173,7 @@ export function applyOp(op: OutboxOp, store: SyncStore) {
   const conflicts: any[] = [];
 
   if (store.isApplied(op.operationId)) {
-    repararFechaDeNegocio(op, store);
+    repararOpAplicada(op, store);
     return { applied, conflicts };
   }
 

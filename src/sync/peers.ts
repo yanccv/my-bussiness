@@ -61,29 +61,31 @@ export function resetCursors(db: AppDatabase = getDb()): number {
   return rows.length;
 }
 
-const REPARACION_FECHAS_KEY = 'reparacion_fechas_v1';
+const REPARACION_OPS_KEY = 'reparacion_ops_v2';
 
 /**
- * Reparacion de una sola vez: las ops encoladas antes de que el payload llevara
- * la fecha del hecho (`fecha_venta`, `fecha_pago`, ...) se aplicaron en el par
- * con la hora del sync. Se borran los cursores para que el par vuelva a ofrecer
- * su op-log; al recibir las ops ya aplicadas el receptor corrige solo la fecha
- * (no re-aplica lineas ni stock) y las que faltan llegan completas.
+ * Reparacion de una sola vez: las ops encoladas por versiones viejas no llevaban
+ * la fecha del hecho (`fecha_venta`, `fecha_pago`, ...) ni el estado de cobro, y
+ * el receptor estampaba la hora del sync y dejaba toda venta `abierta` (una de
+ * contado aparecia como deuda). Se borran los cursores para que el par vuelva a
+ * ofrecer su op-log; al recibir las ops ya aplicadas el receptor corrige la
+ * fecha y recalcula saldo/estado desde su libro de pagos, sin tocar lineas ni
+ * stock. Las ops que faltaban llegan completas.
  *
  * Devuelve true si reinicio los cursores.
  */
-export function resetCursorsParaRepararFechas(db: AppDatabase = getDb()): boolean {
+export function resetCursorsParaRepararOps(db: AppDatabase = getDb()): boolean {
   const yaHecha = db
     .select({ value: sync_meta.value })
     .from(sync_meta)
-    .where(eq(sync_meta.key, REPARACION_FECHAS_KEY))
+    .where(eq(sync_meta.key, REPARACION_OPS_KEY))
     .get();
   if (yaHecha) return false;
 
   resetCursors(db);
   const now = nowIsoUtc();
   db.insert(sync_meta)
-    .values({ id: newId(), key: REPARACION_FECHAS_KEY, value: '1', updated_at: now })
+    .values({ id: newId(), key: REPARACION_OPS_KEY, value: '1', updated_at: now })
     .onConflictDoUpdate({ target: sync_meta.key, set: { value: '1', updated_at: now } })
     .run();
   return true;

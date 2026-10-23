@@ -254,9 +254,9 @@ Vitest, `environment: 'node'`, archivos `src/**/*.test.ts`.
   hasta que se vuelva a sincronizar la venta.
 - Las fechas de negocio se hidratan al servir las ops desde la fila local, así
   que también se corrigen las ventas/pagos encolados por versiones viejas. Lo ya
-  aplicado con fecha equivocada se repara en el primer sync tras actualizar: se
-  reinician los cursores una sola vez y el receptor corrige solo la fecha (sin
-  re-aplicar líneas ni stock).
+  aplicado con datos incompletos se repara en el primer sync tras actualizar: se
+  reinician los cursores una sola vez y el receptor corrige la fecha y recalcula
+  saldo/estado desde el libro de pagos (sin re-aplicar líneas ni stock).
 - Sin cálculo de «neto» (ventas − gastos) en reportes.
 - Sin cifrado ni autenticación en el enlace LAN/BT: pensado para una red de
   confianza entre dispositivos propios.

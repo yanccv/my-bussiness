@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { resetCursorsParaRepararFechas } from './peers';
+import { resetCursorsParaRepararOps } from './peers';
 
 vi.mock('@/db/client', () => ({
   getDb: () => {
@@ -63,7 +63,7 @@ function makeDb(filas: Record<string, string> = {}, opts: { reparada?: boolean }
   return { db, guardadas, borrados, insertadas };
 }
 
-describe('resetCursorsParaRepararFechas', () => {
+describe('resetCursorsParaRepararOps', () => {
   it('la primera vez borra los cursores y deja la marca', () => {
     const { db, guardadas, borrados, insertadas } = makeDb({
       'peer:dev-b': '300',
@@ -71,16 +71,16 @@ describe('resetCursorsParaRepararFechas', () => {
       otra: 'x',
     });
 
-    expect(resetCursorsParaRepararFechas(db)).toBe(true);
+    expect(resetCursorsParaRepararOps(db)).toBe(true);
     expect(borrados.sort()).toEqual(['peer:dev-b', 'peer:dev-c']);
     expect(guardadas['peer:dev-b']).toBeUndefined();
-    expect(insertadas.map((i) => i.key)).toContain('reparacion_fechas_v1');
+    expect(insertadas.map((i) => i.key)).toContain('reparacion_ops_v2');
   });
 
   it('si ya se hizo, no vuelve a borrar nada', () => {
     const { db, guardadas, borrados } = makeDb({ 'peer:dev-b': '300' }, { reparada: true });
 
-    expect(resetCursorsParaRepararFechas(db)).toBe(false);
+    expect(resetCursorsParaRepararOps(db)).toBe(false);
     expect(borrados).toHaveLength(0);
     expect(guardadas['peer:dev-b']).toBe('300');
   });

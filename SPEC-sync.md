@@ -229,10 +229,24 @@ la escribe en el payload. La fila local manda: si el payload traía otra fecha, 
 pisa.
 
 Para lo que ya se aplicó mal hay una reparación de una sola vez
-(`resetCursorsParaRepararFechas`): al actualizar la app se borran los cursores
-por par, el par reenvía su op-log y el receptor corrige **solo la columna de
-fecha** de las ops ya aplicadas (no re-inserta líneas ni mueve stock). Las ops
-que nunca llegaron viajan ya completas.
+(`resetCursorsParaRepararOps`): al actualizar la app se borran los cursores por
+par, el par reenvía su op-log y el receptor corrige la fecha y recalcula
+`saldo`/`estado` de las ops ya aplicadas (no re-inserta líneas ni mueve stock).
+Las ops que nunca llegaron viajan ya completas.
+
+## Estado de cobro en el receptor
+
+`ventas.estado` sigue el cobro, no el tipo: contado nace `cerrada`, crédito
+`abierta` hasta saldarse. El payload de una venta trae el estado **del momento
+de creación**, así que el receptor no puede confiar en él para el saldo real:
+
+- Al crear una venta remota sin `estado` (ops viejas), se deriva de `tipo` y
+  `saldo` (`estadoDesdeSaldo`). Sin esto una venta de contado quedaba `abierta`
+  y aparecía como deuda en Morosos.
+- Al aplicar un pago se recalculan `saldo` y `estado` desde el libro de `pagos`
+  local. Los pagos registrados en otro dispositivo deben cerrar la venta aunque
+  el payload de la venta siga diciendo `abierta`.
+- Nada de esto se aplica a ventas `anulada`.
 
 ## Stock (regla clave)
 

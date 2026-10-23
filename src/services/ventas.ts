@@ -230,12 +230,21 @@ export function saldoInicial(tipo: TipoVenta, total: number, abono = 0): number 
 }
 
 /**
+ * Estado a partir del saldo pendiente: a contado siempre cierra; a credito solo
+ * cuando no queda deuda. Lo usan el receptor del sync y las reparaciones, que no
+ * tienen el payload original pero si el libro de pagos.
+ */
+export function estadoDesdeSaldo(tipo: TipoVenta, saldo: number): EstadoVenta {
+  if (tipo !== 'credito') return 'cerrada';
+  return saldo <= TOLERANCIA_PAGO ? 'cerrada' : 'abierta';
+}
+
+/**
  * Estado inicial: contado cierra; crédito queda abierta salvo que el abono cubra
  * el total (entonces cerrada).
  */
 export function estadoInicial(tipo: TipoVenta, total: number, abono = 0): EstadoVenta {
-  if (tipo === 'contado') return 'cerrada';
-  return saldoInicial(tipo, total, abono) <= TOLERANCIA_PAGO ? 'cerrada' : 'abierta';
+  return estadoDesdeSaldo(tipo, saldoInicial(tipo, total, abono));
 }
 
 export function itemsDesdeCarrito(
