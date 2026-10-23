@@ -28,6 +28,7 @@ type Inserted = { table: unknown; values: any };
 /** Doble mínimo del driver drizzle: solo captura lo que se inserta. */
 function fakeDb() {
   const inserts: Inserted[] = [];
+  const updates: Inserted[] = [];
   const db = {
     select: () => ({
       from: () => {
@@ -41,19 +42,21 @@ function fakeDb() {
         onConflictDoUpdate: () => ({ run: () => inserts.push({ table, values }) }),
       }),
     }),
-    update: () => ({
-      set: () => ({
-        where: () => ({ run: () => {} }),
+    update: (table: unknown) => ({
+      set: (values: any) => ({
+        where: () => ({ run: () => updates.push({ table, values }) }),
       }),
     }),
   };
-  return { db, inserts };
+  return { db, inserts, updates };
 }
 
-function makeStore() {
-  const { db, inserts } = fakeDb();
+function makeStore(opts: { applied?: Set<string> } = {}) {
+  const { db, inserts, updates } = fakeDb();
   const store: SyncStore = createDbStore(db as any);
-  return { store, inserts };
+  const applied = opts.applied ?? new Set<string>();
+  store.isApplied = (id: string) => applied.has(id);
+  return { store, inserts, updates };
 }
 
 function op(partial: Partial<OutboxOp>): OutboxOp {
@@ -68,6 +71,56 @@ function op(partial: Partial<OutboxOp>): OutboxOp {
     ...partial,
   };
 }
+
+describe('reparar fechas de ops ya aplicadas', () => {
+  it('corrige la fecha de una venta ya aplicada sin re-insertarla ni mover stock', () => {
+    const { store, inserts, updates } = makeStore({ applied: new Set(['op-1']) });
+    const fechaReal = '2026-01-05T10:30:00.000Z';
+
+    applyOp(
+      op({
+        entityType: 'venta',
+        entityId: 'v1',
+        payload: {
+          id: 'v1',
+          cliente_id: 'c1',
+          fecha_venta: fechaReal,
+          lineas: [{ producto_id: 'p1', cantidad: 2 }],
+        },
+      }),
+      store,
+    );
+
+    expect(inserts).toHaveLength(0);
+    const cambio = updates.find((u) => u.table === ventas)!;
+    expect(cambio.values).toEqual({ fecha_venta: fechaReal });
+  });
+
+  it('corrige la fecha de un pago ya aplicado', () => {
+    const { store, updates } = makeStore({ applied: new Set(['op-1']) });
+    const fechaReal = '2026-03-09T08:15:00.000Z';
+
+    applyOp(
+      op({
+        entityType: 'pago',
+        entityId: 'p1',
+        payload: { id: 'p1', venta_id: 'v1', monto: 50, fecha_pago: fechaReal },
+      }),
+      store,
+    );
+
+    const cambio = updates.find((u) => u.table === pagos)!;
+    expect(cambio.values).toEqual({ fecha_pago: fechaReal });
+  });
+
+  it('no toca nada si la op aplicada no trae fecha', () => {
+    const { store, updates } = makeStore({ applied: new Set(['op-1']) });
+
+    applyOp(op({ entityType: 'venta', entityId: 'v1', payload: { id: 'v1' } }), store);
+
+    expect(updates).toHaveLength(0);
+  });
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

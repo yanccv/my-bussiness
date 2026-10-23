@@ -252,9 +252,11 @@ Vitest, `environment: 'node'`, archivos `src/**/*.test.ts`.
 - Registrar un pago no encola un `update` de la venta: en el otro dispositivo la
   deuda se calcula bien desde `pagos`, pero `ventas.estado`/`saldo` no cambian
   hasta que se vuelva a sincronizar la venta.
-- Las fechas de negocio corregidas aplican a operaciones nuevas; lo ya
-  sincronizado con la versión anterior conserva la fecha del sync (el dedupe por
-  `applied_ops` impide re-aplicar sin duplicar stock).
+- Las fechas de negocio se hidratan al servir las ops desde la fila local, así
+  que también se corrigen las ventas/pagos encolados por versiones viejas. Lo ya
+  aplicado con fecha equivocada se repara en el primer sync tras actualizar: se
+  reinician los cursores una sola vez y el receptor corrige solo la fecha (sin
+  re-aplicar líneas ni stock).
 - Sin cálculo de «neto» (ventas − gastos) en reportes.
 - Sin cifrado ni autenticación en el enlace LAN/BT: pensado para una red de
   confianza entre dispositivos propios.

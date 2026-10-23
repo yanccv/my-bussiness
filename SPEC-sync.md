@@ -222,6 +222,18 @@ siempre debe incluirlo. Nunca derivar la fecha de negocio del momento del sync:
 un dispositivo puede estar offline días y los reportes por día quedarían
 corridos.
 
+Como el op-log conserva ops encoladas por versiones viejas (sin fecha), el
+emisor **hidrata el payload al servir** (`src/sync/payloadFechas.ts`): para cada
+`create` de `venta`/`pago`/`gasto`/`reposicion` lee la fecha de la fila local y
+la escribe en el payload. La fila local manda: si el payload traía otra fecha, se
+pisa.
+
+Para lo que ya se aplicó mal hay una reparación de una sola vez
+(`resetCursorsParaRepararFechas`): al actualizar la app se borran los cursores
+por par, el par reenvía su op-log y el receptor corrige **solo la columna de
+fecha** de las ops ya aplicadas (no re-inserta líneas ni mueve stock). Las ops
+que nunca llegaron viajan ya completas.
+
 ## Stock (regla clave)
 
 - `productos.stock` es un **valor absoluto**; sincronizarlo provoca *lost update*

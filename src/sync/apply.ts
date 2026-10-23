@@ -1,7 +1,8 @@
+import { eq } from 'drizzle-orm';
 import { nowIsoUtc } from '@/repositories/base';
 import { marcarAplicada } from '@/repositories/syncApplied';
 import type { NewAppliedOp } from '@/db/schema';
-import { pagos } from '@/db/schema';
+import { gastos, pagos, reposiciones, ventas } from '@/db/schema';
 import type { OutboxOp } from './protocol';
 import type { SyncStore } from './store';
 import { deltaStockGasto, deltaStockGastoDelete, deltaStockReposicion, deltaStockReposicionDelete, deltaStockVenta, deltaStockVentaDelete } from './applyStock';
@@ -92,12 +93,51 @@ export function applyEntityOp(op: OutboxOp, store: SyncStore, at: string): void 
   }
 }
 
+/**
+ * Una op ya aplicada no se vuelve a aplicar (evita duplicar lineas y movimientos
+ * de stock), pero su fecha de negocio si se puede corregir: las ops encoladas
+ * por versiones viejas no la llevaban y el receptor habia estampado la hora del
+ * sync. Solo se toca la columna de fecha, nunca plata ni stock.
+ */
+function repararFechaDeNegocio(op: OutboxOp, store: SyncStore): void {
+  if (op.action !== 'create') return;
+  const p = op.payload as any;
+  if (!p || typeof p !== 'object') return;
+  const db = store.db;
+
+  switch (op.entityType) {
+    case 'venta':
+      if (typeof p.fecha_venta === 'string') {
+        db.update(ventas).set({ fecha_venta: p.fecha_venta }).where(eq(ventas.id, op.entityId)).run();
+      }
+      break;
+    case 'pago':
+      if (typeof p.fecha_pago === 'string') {
+        db.update(pagos).set({ fecha_pago: p.fecha_pago }).where(eq(pagos.id, op.entityId)).run();
+      }
+      break;
+    case 'gasto':
+      if (typeof p.fecha_gasto === 'string') {
+        db.update(gastos).set({ fecha_gasto: p.fecha_gasto }).where(eq(gastos.id, op.entityId)).run();
+      }
+      break;
+    case 'reposicion':
+      if (typeof p.fecha === 'string') {
+        db.update(reposiciones).set({ fecha: p.fecha }).where(eq(reposiciones.id, op.entityId)).run();
+      }
+      break;
+  }
+}
+
 export function applyOp(op: OutboxOp, store: SyncStore) {
   const at = nowIsoUtc();
   const applied: NewAppliedOp[] = [];
   const conflicts: any[] = [];
 
-  if (store.isApplied(op.operationId)) return { applied, conflicts };
+  if (store.isApplied(op.operationId)) {
+    repararFechaDeNegocio(op, store);
+    return { applied, conflicts };
+  }
 
   if (isCriticalEntity(op.entityType)) {
     if (store.hasPendingLocalOp(op.entityType, op.entityId)) {

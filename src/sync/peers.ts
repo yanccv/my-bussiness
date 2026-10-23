@@ -60,3 +60,31 @@ export function resetCursors(db: AppDatabase = getDb()): number {
     .all();
   return rows.length;
 }
+
+const REPARACION_FECHAS_KEY = 'reparacion_fechas_v1';
+
+/**
+ * Reparacion de una sola vez: las ops encoladas antes de que el payload llevara
+ * la fecha del hecho (`fecha_venta`, `fecha_pago`, ...) se aplicaron en el par
+ * con la hora del sync. Se borran los cursores para que el par vuelva a ofrecer
+ * su op-log; al recibir las ops ya aplicadas el receptor corrige solo la fecha
+ * (no re-aplica lineas ni stock) y las que faltan llegan completas.
+ *
+ * Devuelve true si reinicio los cursores.
+ */
+export function resetCursorsParaRepararFechas(db: AppDatabase = getDb()): boolean {
+  const yaHecha = db
+    .select({ value: sync_meta.value })
+    .from(sync_meta)
+    .where(eq(sync_meta.key, REPARACION_FECHAS_KEY))
+    .get();
+  if (yaHecha) return false;
+
+  resetCursors(db);
+  const now = nowIsoUtc();
+  db.insert(sync_meta)
+    .values({ id: newId(), key: REPARACION_FECHAS_KEY, value: '1', updated_at: now })
+    .onConflictDoUpdate({ target: sync_meta.key, set: { value: '1', updated_at: now } })
+    .run();
+  return true;
+}
