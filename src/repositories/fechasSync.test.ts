@@ -139,4 +139,18 @@ describe('payloads de sync con fecha real', () => {
     const payload = outboxPayload(records, 'pago');
     expect(payload.fecha_pago).toBe(pagoRow.fecha_pago);
   });
+
+  it('pagar el saldo exacto deja la venta cerrada y en cero', async () => {
+    const { db, records } = makeDb({
+      venta: { id: 'v1', total: 100 },
+      abonos: [{ monto: 40 }],
+    });
+    state.db = db;
+
+    await registrarPago({ ventaId: 'v1', clienteId: 'c1', monto: 60 });
+
+    const ventaActualizada = records.find((r) => r.kind === 'update' && r.table === ventas)!.values;
+    expect(ventaActualizada.estado).toBe('cerrada');
+    expect(ventaActualizada.saldo).toBe(0);
+  });
 });

@@ -83,13 +83,7 @@ export default function MorososScreen() {
     setDetalle([]);
   };
 
-  const handlePagar = async (venta: VentaConDetalle) => {
-    const valor = montoPago[venta.id];
-    const monto = Number(valor);
-    if (!valor || isNaN(monto) || monto <= 0) {
-      Alert.alert('Error', 'Ingresa un monto válido mayor a 0');
-      return;
-    }
+  const registrarPagoDeVenta = async (venta: VentaConDetalle, monto: number) => {
     setPagando((p) => ({ ...p, [venta.id]: true }));
     try {
       await registrarPago({
@@ -110,7 +104,24 @@ export default function MorososScreen() {
     }
   };
 
+  const handlePagar = async (venta: VentaConDetalle) => {
+    const valor = montoPago[venta.id];
+    const monto = Number(valor);
+    if (!valor || isNaN(monto) || monto <= 0) {
+      Alert.alert('Error', 'Ingresa un monto válido mayor a 0');
+      return;
+    }
+    await registrarPagoDeVenta(venta, monto);
+  };
+
+  // Un solo toque: abona el saldo exacto de la venta y la deja cerrada.
+  const handlePagoCompleto = async (venta: VentaConDetalle) => {
+    if (!(venta.saldo > 1e-9)) return;
+    await registrarPagoDeVenta(venta, venta.saldo);
+  };
+
   const totalMorosos = (data ?? []).reduce((acc, c) => acc + c.saldo, 0);
+  const deudaDetalle = detalle.reduce((acc, v) => acc + (v.saldo ?? 0), 0);
 
   return (
     <View style={styles.container}>
@@ -160,7 +171,7 @@ export default function MorososScreen() {
                 <Text style={styles.modalTitulo}>{clienteSeleccionado?.nombre}</Text>
                 {clienteSeleccionado && (
                   <Text style={styles.modalSaldo}>
-                    Deuda total: {clienteSeleccionado.saldo.toFixed(2)}
+                    Deuda total: {(cargandoDetalle ? clienteSeleccionado.saldo : deudaDetalle).toFixed(2)}
                   </Text>
                 )}
               </View>
@@ -225,6 +236,17 @@ export default function MorososScreen() {
                           <Text style={styles.pagoBotonTexto}>{pagando[item.id] ? 'Guardando…' : 'Abonar/Pagar'}</Text>
                         </Pressable>
                       </View>
+                    )}
+                    {item.saldo > 1e-9 && (
+                      <Pressable
+                        style={[styles.pagoCompletoBoton, pagando[item.id] && styles.pagoBotonDeshabilitado]}
+                        disabled={pagando[item.id]}
+                        onPress={() => handlePagoCompleto(item)}
+                      >
+                        <Text style={styles.pagoCompletoTexto}>
+                          {pagando[item.id] ? 'Guardando…' : `Pago completo · ${item.saldo.toFixed(2)}`}
+                        </Text>
+                      </Pressable>
                     )}
                   </View>
                 )}
@@ -301,6 +323,8 @@ const styles = StyleSheet.create({
   pagoContainer: { flexDirection: 'row', gap: 8, marginTop: 8 },
   pagoInput: { flex: 1, borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 14 },
   pagoBoton: { backgroundColor: '#111827', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
+  pagoCompletoBoton: { marginTop: 8, paddingVertical: 10, borderRadius: 8, borderWidth: 1, borderColor: '#047857', backgroundColor: '#ecfdf5', alignItems: 'center' },
+  pagoCompletoTexto: { color: '#047857', fontWeight: '700', fontSize: 13 },
   pagoBotonDeshabilitado: { opacity: 0.6 },
   pagoBotonTexto: { color: '#ffffff', fontWeight: '600', fontSize: 13 },
 });
