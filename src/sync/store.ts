@@ -37,6 +37,9 @@ export interface SyncStore {
   getReposicion(id: string): { id: string; updated_at: string; version: number } | null;
   createReposicionFromRemote(payload: any, at: string): void;
   deleteReposicionFromRemote(id: string, payload: any, at: string): void;
+  getPerdida(id: string): { id: string; updated_at: string; version: number } | null;
+  createPerdidaFromRemote(payload: any, at: string): void;
+  deletePerdidaFromRemote(id: string, payload: any, at: string): void;
   upsertGeneric(entityType: string, entityId: string, action: string, payload: any, at: string): void;
   markApplied(op?: AppliedOp): void;
   isApplied(operationId: string): boolean;

@@ -7,6 +7,7 @@ export default function AjustesLayout() {
       <Stack.Screen name="reposicion" options={{ title: 'Reposición de inventario' }} />
       <Stack.Screen name="sincronizacion" options={{ title: 'Sincronización' }} />
       <Stack.Screen name="respaldo" options={{ title: 'Respaldo' }} />
+      <Stack.Screen name="perdidas" options={{ title: 'Pérdidas' }} />
     </Stack>
   );
 }

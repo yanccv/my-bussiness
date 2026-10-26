@@ -14,6 +14,7 @@ const ORDEN_APLICACION: Record<EntityType, number> = {
   reposicion: 9,
   gasto: 10,
   pago: 11,
+  perdida: 12,
 };
 
 /**

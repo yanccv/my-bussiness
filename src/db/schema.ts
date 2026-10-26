@@ -169,6 +169,29 @@ export const reposicion_lineas = sqliteTable('reposicion_lineas', {
   version: integer('version').notNull().default(1),
 });
 
+export const perdidas = sqliteTable('perdidas', {
+  id: text('id').primaryKey(),
+  motivo: text('motivo').notNull(), // danado | consumo_propietario
+  propietario: text('propietario'), // obligatorio si motivo = consumo_propietario
+  notas: text('notas'),
+  fecha: text('fecha').notNull().default(nowUtc()),
+  created_at: text('created_at').notNull().default(nowUtc()),
+  updated_at: text('updated_at').notNull().default(nowUtc()),
+  deleted_at: text('deleted_at'),
+  version: integer('version').notNull().default(1),
+});
+
+export const perdida_lineas = sqliteTable('perdida_lineas', {
+  id: text('id').primaryKey(),
+  perdida_id: text('perdida_id').notNull().references(() => perdidas.id),
+  producto_id: text('producto_id').notNull().references(() => productos.id),
+  cantidad: real('cantidad').notNull().default(0),
+  created_at: text('created_at').notNull().default(nowUtc()),
+  updated_at: text('updated_at').notNull().default(nowUtc()),
+  deleted_at: text('deleted_at'),
+  version: integer('version').notNull().default(1),
+});
+
 export const promociones = sqliteTable('promociones', {
   id: text('id').primaryKey(),
   nombre: text('nombre').notNull(),
@@ -274,3 +297,7 @@ export type Reposicion = typeof reposiciones.$inferSelect;
 export type NewReposicion = typeof reposiciones.$inferInsert;
 export type ReposicionLinea = typeof reposicion_lineas.$inferSelect;
 export type NewReposicionLinea = typeof reposicion_lineas.$inferInsert;
+export type Perdida = typeof perdidas.$inferSelect;
+export type NewPerdida = typeof perdidas.$inferInsert;
+export type PerdidaLinea = typeof perdida_lineas.$inferSelect;
+export type NewPerdidaLinea = typeof perdida_lineas.$inferInsert;

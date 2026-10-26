@@ -21,6 +21,24 @@ export function deltaStockReposicion(lineas: { producto_id: string; cantidad: nu
   return m;
 }
 
+export function deltaStockPerdida(lineas: { producto_id: string; cantidad: number }[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const l of lineas) {
+    if (!l.producto_id || !l.cantidad) continue;
+    m.set(l.producto_id, (m.get(l.producto_id) ?? 0) - l.cantidad);
+  }
+  return m;
+}
+
+export function deltaStockPerdidaDelete(lineas: { producto_id: string; cantidad: number }[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const l of lineas) {
+    if (!l.producto_id || !l.cantidad) continue;
+    m.set(l.producto_id, (m.get(l.producto_id) ?? 0) + l.cantidad);
+  }
+  return m;
+}
+
 export function deltaStockGasto(payload: any): Map<string, number> {
   const m = new Map<string, number>();
   if (payload?.tipo === 'producto' && payload.producto_id && payload.unidades) {

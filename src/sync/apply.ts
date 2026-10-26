@@ -8,9 +8,9 @@ import type { NewAppliedOp } from '@/db/schema';
 import { gastos, pagos, reposiciones, ventas } from '@/db/schema';
 import type { OutboxOp } from './protocol';
 import type { SyncStore } from './store';
-import { deltaStockGasto, deltaStockGastoDelete, deltaStockReposicion, deltaStockReposicionDelete, deltaStockVenta, deltaStockVentaDelete } from './applyStock';
+import { deltaStockGasto, deltaStockGastoDelete, deltaStockPerdida, deltaStockPerdidaDelete, deltaStockReposicion, deltaStockReposicionDelete, deltaStockVenta, deltaStockVentaDelete } from './applyStock';
 
-const CRITICAL = new Set(['venta', 'pago', 'gasto', 'reposicion']);
+const CRITICAL = new Set(['venta', 'pago', 'gasto', 'reposicion', 'perdida']);
 
 export function isCriticalEntity(t: string): boolean {
   return CRITICAL.has(t);
@@ -115,6 +115,23 @@ export function applyEntityOp(op: OutboxOp, store: SyncStore, at: string): void 
         store.deleteReposicionFromRemote(op.entityId, op.payload, at);
         const lineas = (op.payload as any)?.lineas ?? [];
         for (const [pid, d] of deltaStockReposicionDelete(lineas)) {
+          if (Math.abs(d) < 1e-9) continue;
+          store.updateProductoStock(pid, d, at);
+        }
+      }
+      break;
+    case 'perdida':
+      if (op.action === 'create') {
+        store.createPerdidaFromRemote(op.payload, at);
+        const lineas = (op.payload as any)?.lineas ?? [];
+        for (const [pid, d] of deltaStockPerdida(lineas)) {
+          if (Math.abs(d) < 1e-9) continue;
+          store.updateProductoStock(pid, d, at);
+        }
+      } else if (op.action === 'delete') {
+        store.deletePerdidaFromRemote(op.entityId, op.payload, at);
+        const lineas = (op.payload as any)?.lineas ?? [];
+        for (const [pid, d] of deltaStockPerdidaDelete(lineas)) {
           if (Math.abs(d) < 1e-9) continue;
           store.updateProductoStock(pid, d, at);
         }

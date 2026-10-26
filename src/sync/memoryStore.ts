@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { AppDatabase } from '@/db/client';
-import { areas_venta, cliente_area_venta, cliente_slot_productos, clientes, gasto_lineas, gastos, outbox, productos, promocion_items, promociones, reposicion_lineas, reposiciones, sync_meta, venta_lineas, ventas } from '@/db/schema';
+import { areas_venta, cliente_area_venta, cliente_slot_productos, clientes, gasto_lineas, gastos, outbox, perdida_lineas, perdidas, productos, promocion_items, promociones, reposicion_lineas, reposiciones, sync_meta, venta_lineas, ventas } from '@/db/schema';
 import { newId, nowIsoUtc } from '@/repositories/base';
 import { estadoDesdeSaldo } from '@/services/ventas';
 import { yaAplicada } from '@/repositories/syncApplied';
@@ -207,6 +207,54 @@ export function createDbStore(db: AppDatabase): SyncStore {
       db.update(reposicion_lineas)
         .set({ deleted_at: at, updated_at: at, version: sql`${reposicion_lineas.version} + 1` })
         .where(eq(reposicion_lineas.reposicion_id, id))
+        .run();
+    },
+    getPerdida(id: string) {
+      const row = db.select().from(perdidas).where(eq(perdidas.id, id)).get() as any;
+      if (!row || row.deleted_at) return null;
+      return row;
+    },
+    createPerdidaFromRemote(payload: any, at: string) {
+      const id = payload.id;
+      db.insert(perdidas)
+        .values({
+          id,
+          motivo: payload.motivo,
+          propietario: payload.propietario ?? null,
+          notas: payload.notas ?? null,
+          fecha: payload.fecha ?? at,
+          created_at: at,
+          updated_at: at,
+          deleted_at: null,
+          version: 1,
+        })
+        .onConflictDoUpdate({ target: perdidas.id, set: { updated_at: at } })
+        .run();
+      if (Array.isArray(payload.lineas)) {
+        for (const l of payload.lineas) {
+          db.insert(perdida_lineas)
+            .values({
+              id: l.id ?? newId(),
+              perdida_id: id,
+              producto_id: l.producto_id,
+              cantidad: l.cantidad,
+              created_at: at,
+              updated_at: at,
+              deleted_at: null,
+              version: 1,
+            })
+            .run();
+        }
+      }
+    },
+    deletePerdidaFromRemote(id: string, payload: any, at: string) {
+      db.update(perdidas)
+        .set({ deleted_at: at, updated_at: at, version: sql`${perdidas.version} + 1` })
+        .where(eq(perdidas.id, id))
+        .run();
+      db.update(perdida_lineas)
+        .set({ deleted_at: at, updated_at: at, version: sql`${perdida_lineas.version} + 1` })
+        .where(eq(perdida_lineas.perdida_id, id))
         .run();
     },
     upsertGeneric(entityType: string, entityId: string, action: string, payload: any, at: string) {

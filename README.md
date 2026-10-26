@@ -51,6 +51,8 @@ romper ni perder datos.
 
 **Ajustes**
 - **Reposición de inventario**: suma stock de productos fabricados sin costo.
+- **Pérdidas**: descuenta mercancía dañada o consumida por un propietario, con
+  historial y anulación que repone el stock.
 - **Sincronización**: LAN (el anfitrión muestra un QR para emparejar) o
   Bluetooth, con resolución manual de conflictos.
 - **Respaldo**: copia de la base (+ imágenes), restauración, exportación y
@@ -239,6 +241,7 @@ Vitest, `environment: 'node'`, archivos `src/**/*.test.ts`.
 | [`SPEC-sync.md`](SPEC-sync.md) | Op-log, protocolo v2, cursores, transportes, conflictos |
 | [`SPEC-gastos.md`](SPEC-gastos.md) | Compras de producto y materia prima |
 | [`SPEC-reposicion.md`](SPEC-reposicion.md) | Reposición de productos fabricados |
+| [`SPEC-perdidas.md`](SPEC-perdidas.md) | Pérdidas de inventario (dañado / consumo) |
 | [`SPEC-reportes.md`](SPEC-reportes.md) | Diario, mensual y por cliente |
 | [`docs/T037-lan-server.md`](docs/T037-lan-server.md) | Elección del servidor TCP para LAN |
 | [`docs/T039-bt.md`](docs/T039-bt.md) | Notas de Bluetooth Classic |
@@ -249,9 +252,9 @@ Vitest, `environment: 'node'`, archivos `src/**/*.test.ts`.
 
 - Sync par a par (sin malla ni relay por internet). Los dos dispositivos deben
   tener la **misma versión** de protocolo.
-- Registrar un pago no encola un `update` de la venta: en el otro dispositivo la
-  deuda se calcula bien desde `pagos`, pero `ventas.estado`/`saldo` no cambian
-  hasta que se vuelva a sincronizar la venta.
+- Al aplicar un pago remoto, el receptor recalcula `ventas.saldo`/`estado` desde
+  su libro de `pagos`; no se envía un `update` de la venta, así que la
+  reconciliación depende de que llegue la op del pago.
 - Las fechas de negocio se hidratan al servir las ops desde la fila local, así
   que también se corrigen las ventas/pagos encolados por versiones viejas. Lo ya
   aplicado con datos incompletos se repara en el primer sync tras actualizar: se

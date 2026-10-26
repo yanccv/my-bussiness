@@ -191,7 +191,7 @@ Hay que actualizar la app en **los dos** dispositivos.
 
 - Comparar `updated_at` (ISO8601 UTC). Si el registro entrante es más nuevo gana
   el remoto, **salvo** entidades críticas (impacto en dinero/stock:
-  `venta`/`pago`/`gasto`/`reposicion` y sus líneas): si hay solape → `Conflict` y
+  `venta`/`pago`/`gasto`/`reposicion`/`perdida` y sus líneas): si hay solape → `Conflict` y
   **resolución manual** (ya modelada en `sync/types.ts`).
 - Desempate de timestamps iguales: `origin_device_id` (gana el menor
   lexicográfico). No confiar solo en el reloj del dispositivo.
@@ -202,7 +202,8 @@ Hay que actualizar la app en **los dos** dispositivos.
 Dentro de un lote las ops se aplican por dependencia, no por `seq`:
 `cliente` → `producto` → `area_venta` → `promocion` → `cliente_area_venta` →
 `promocion_item` → `cliente_slot_productos` → `venta` → `venta_linea` →
-`reposicion` → `gasto` → `pago`. El `seq` solo desempata dentro del mismo tipo.
+`reposicion` → `gasto` → `pago` → `perdida`. El `seq` solo desempata dentro del
+mismo tipo.
 
 Además, **una op que falla no aborta el lote**: se registra como conflicto con
 motivo `apply-error` y el resto del lote se aplica igual. El cursor avanza
@@ -215,7 +216,7 @@ payload que tiene fecha propia la lleva explícita y el receptor la usa:
 
 - `venta` → `fecha_venta` (además `estado` y `notas`).
 - `pago` → `fecha_pago` (además `metodo` y `notas`).
-- `gasto` → `fecha_gasto`; `reposicion` → `fecha`.
+- `gasto` → `fecha_gasto`; `reposicion` → `fecha`; `perdida` → `fecha`.
 
 Si una op vieja no trae el campo se cae a `at` (compatibilidad), pero el emisor
 siempre debe incluirlo. Nunca derivar la fecha de negocio del momento del sync:

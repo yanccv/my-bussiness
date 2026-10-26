@@ -21,6 +21,12 @@ const ACCESOS = [
     icono: 'database-export' as const,
     ruta: '/ajustes/respaldo',
   },
+  {
+    titulo: 'Pérdidas',
+    descripcion: 'Descontar mercancía dañada o consumida por un propietario',
+    icono: 'package-variant-remove' as const,
+    ruta: '/ajustes/perdidas',
+  },
 ];
 
 export default function AjustesIndex() {
