@@ -79,6 +79,11 @@ export function resumenDiario(ventas: VentaParaReporte[], fechaLocal: string): R
   **crédito y contado**).
 - "Total vendido" = `SUM(ventas.total)` del periodo, **desglosado por
   `tipo`** (`contado` vs `credito`).
+- **Pagado por venta** (`pagadoDeVenta` en `services/ventas.ts`): las de
+  **contado** ya están pagadas por su total aunque no tengan filas en `pagos`;
+  a **crédito** se suma el libro de `pagos` y, si el estado es `cerrada`, se
+  toma el total. Así "Pagado" = "Vendido" cuando el cliente pagó todo, sea
+  contado o crédito (y se absorben redondeos). Las anuladas no suman.
 - Cantidad por producto = `SUM(venta_lineas.cantidad)`; monto por producto =
   `SUM(venta_lineas.subtotal)`.
 - Se cuenta la venta por su `fecha_venta` (momento de registro).

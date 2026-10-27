@@ -13,6 +13,7 @@ import {
   saldoInicial,
   estadoInicial,
   estadoDesdeSaldo,
+  pagadoDeVenta,
   type Carrito,
   type CarritoItem,
   type LineaResumen,
@@ -165,6 +166,24 @@ describe('estadoVenta y saldoVenta', () => {
     ];
     const pendiente = ventas.reduce((acc, v) => acc + (estadoVenta(v.tipo) === 'abierta' ? saldoVenta(v.tipo, v.total) : 0), 0);
     expect(pendiente).toBe(100);
+  });
+});
+
+describe('pagadoDeVenta', () => {
+  it('una venta de contado cuenta como pagada por su total sin pagos', () => {
+    expect(pagadoDeVenta({ tipo: 'contado', total: 100, pagosSum: 0 })).toBe(100);
+  });
+
+  it('una venta de contado con abono registrado no duplica el pago', () => {
+    expect(pagadoDeVenta({ tipo: 'contado', total: 100, pagosSum: 100 })).toBe(100);
+  });
+
+  it('un credito abierto cuenta solo lo abonado', () => {
+    expect(pagadoDeVenta({ tipo: 'credito', total: 100, pagosSum: 40, estado: 'abierta' })).toBe(40);
+  });
+
+  it('un credito cerrado cuenta el total aunque el abono tenga redondeo', () => {
+    expect(pagadoDeVenta({ tipo: 'credito', total: 100, pagosSum: 99.997, estado: 'cerrada' })).toBe(100);
   });
 });
 

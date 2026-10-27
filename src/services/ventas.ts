@@ -247,6 +247,24 @@ export function estadoInicial(tipo: TipoVenta, total: number, abono = 0): Estado
   return estadoDesdeSaldo(tipo, saldoInicial(tipo, total, abono));
 }
 
+export interface VentaParaPagado {
+  tipo: string;
+  total: number;
+  pagosSum: number;
+  estado?: string;
+}
+
+/**
+ * Monto pagado de una venta para reportes. Las de contado ya están pagadas por
+ * su total aunque no tengan filas en `pagos`; a crédito se cuenta el libro de
+ * abonos y, si está cerrada, se toma el total para que "pagado" cuadre con
+ * "vendido" aun cuando haya redondeos.
+ */
+export function pagadoDeVenta(venta: VentaParaPagado): number {
+  if (venta.tipo !== 'credito' || venta.estado === 'cerrada') return venta.total;
+  return redondear(venta.pagosSum);
+}
+
 export function itemsDesdeCarrito(
   carrito: Carrito,
   catalogo: Map<string, { nombre: string; precio: number }>,

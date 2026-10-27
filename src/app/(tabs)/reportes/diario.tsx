@@ -7,6 +7,7 @@ import { gastosParaReporte, pagosParaReporte, ventasParaReporte } from '@/reposi
 import { anularVenta, listVentasDelRango, type VentaConDetalle } from '@/repositories/ventas';
 import { rangoDiaUtc, resumenDiario, resumenGastos, resumenPagos, type ResumenDiario, type ResumenGastos, type ResumenPagos } from '@/services/reportes';
 import { fechaIsoLocal, hoyIso } from '@/services/promociones';
+import { pagadoDeVenta } from '@/services/ventas';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MESES = [
@@ -207,6 +208,7 @@ export default function ReporteDiarioScreen() {
 
 function VentaDia({ venta, onAnular }: { venta: VentaConDetalle; onAnular: () => void }) {
   const anulada = venta.estado === 'anulada';
+  const pagado = pagadoDeVenta(venta);
   return (
     <View style={[styles.venta, anulada && styles.ventaAnulada]}>
       <View style={styles.ventaHeader}>
@@ -239,8 +241,8 @@ function VentaDia({ venta, onAnular }: { venta: VentaConDetalle; onAnular: () =>
       <View style={styles.ventaFooter}>
         <View style={styles.ventaMontos}>
           <Text style={styles.ventaTotal}>Total: {venta.total.toFixed(2)}</Text>
-          {!anulada && venta.pagosSum > 0 ? (
-            <Text style={styles.ventaPagado}>Pagado: {venta.pagosSum.toFixed(2)}</Text>
+          {!anulada && pagado > 0 ? (
+            <Text style={styles.ventaPagado}>Pagado: {pagado.toFixed(2)}</Text>
           ) : null}
           {!anulada && (venta.saldo ?? 0) > 0 ? (
             <Text style={styles.ventaDeuda}>Deuda: {venta.saldo.toFixed(2)}</Text>

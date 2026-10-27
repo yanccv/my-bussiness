@@ -5,6 +5,7 @@ import { useAsyncData } from '@/hooks/data';
 import type { Cliente } from '@/db/schema';
 import { listClientes } from '@/repositories/clientes';
 import { anularVenta, listVentasDeCliente, type VentaConDetalle } from '@/repositories/ventas';
+import { pagadoDeVenta } from '@/services/ventas';
 
 function normalizar(texto: string): string {
   return texto
@@ -62,9 +63,10 @@ export default function VentasPorClienteScreen() {
     let deuda = 0;
     for (const venta of ventas.data ?? []) {
       if (venta.estado === 'anulada') continue;
+      const pagadoVenta = pagadoDeVenta(venta);
       vendido += venta.total;
-      pagado += venta.pagosSum;
-      deuda += venta.saldo ?? 0;
+      pagado += pagadoVenta;
+      deuda += Math.max(0, venta.total - pagadoVenta);
     }
     return { vendido, pagado, deuda };
   }, [ventas.data]);
@@ -168,6 +170,7 @@ export default function VentasPorClienteScreen() {
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => {
             const anulada = item.estado === 'anulada';
+            const pagado = pagadoDeVenta(item);
             return (
               <View style={[styles.venta, anulada && styles.ventaAnulada]}>
                 <View style={styles.ventaHeader}>
@@ -197,8 +200,8 @@ export default function VentasPorClienteScreen() {
                 <View style={styles.ventaFooter}>
                   <View style={styles.ventaMontos}>
                     <Text style={styles.ventaTotal}>Total: {item.total.toFixed(2)}</Text>
-                    {!anulada && item.pagosSum > 0 ? (
-                      <Text style={styles.ventaPagado}>Pagado: {item.pagosSum.toFixed(2)}</Text>
+                    {!anulada && pagado > 0 ? (
+                      <Text style={styles.ventaPagado}>Pagado: {pagado.toFixed(2)}</Text>
                     ) : null}
                     {!anulada && (item.saldo ?? 0) > 0 ? (
                       <Text style={styles.ventaDeuda}>Deuda: {item.saldo.toFixed(2)}</Text>
