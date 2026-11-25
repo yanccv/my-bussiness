@@ -1,11 +1,14 @@
 import { type ReactNode, useCallback, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import * as Linking from 'expo-linking';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAsyncData } from '@/hooks/data';
 import { listClientes } from '@/repositories/clientes';
 import { saldoCliente, listVentasDeCliente, type VentaConDetalle } from '@/repositories/ventas';
 import { registrarPago } from '@/repositories/pagos';
+import { textoDeudaCliente, urlCompartirDeuda } from '@/services/morosos';
 import {
   paddingInferiorRequerido,
   paddingSuperiorRequerido,
@@ -120,6 +123,27 @@ export default function MorososScreen() {
     await registrarPagoDeVenta(venta, venta.saldo);
   };
 
+  const compartirDeuda = async (medio: 'sms' | 'whatsapp') => {
+    if (!clienteSeleccionado) return;
+    const texto = textoDeudaCliente(clienteSeleccionado.nombre, detalle);
+    if (!texto) {
+      Alert.alert('Sin deuda', 'Este cliente no tiene compras pendientes de pago.');
+      return;
+    }
+    try {
+      await Linking.openURL(urlCompartirDeuda(medio, texto));
+    } catch (e) {
+      Alert.alert(
+        'No se pudo compartir',
+        medio === 'whatsapp'
+          ? 'No se pudo abrir WhatsApp.'
+          : e instanceof Error
+            ? e.message
+            : String(e),
+      );
+    }
+  };
+
   const totalMorosos = (data ?? []).reduce((acc, c) => acc + c.saldo, 0);
   const deudaDetalle = detalle.reduce((acc, v) => acc + (v.saldo ?? 0), 0);
 
@@ -179,6 +203,25 @@ export default function MorososScreen() {
                 <Text style={styles.cerrar}>Cerrar</Text>
               </Pressable>
             </View>
+
+            {!cargandoDetalle && detalle.length > 0 ? (
+              <View style={styles.compartirFila}>
+                <Pressable
+                  style={[styles.compartirBoton, styles.compartirSms]}
+                  onPress={() => compartirDeuda('sms')}
+                >
+                  <MaterialCommunityIcons name="message-text-outline" size={16} color="#1d4ed8" />
+                  <Text style={[styles.compartirTexto, styles.compartirTextoSms]}>SMS</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.compartirBoton, styles.compartirWhatsapp]}
+                  onPress={() => compartirDeuda('whatsapp')}
+                >
+                  <MaterialCommunityIcons name="whatsapp" size={16} color="#047857" />
+                  <Text style={[styles.compartirTexto, styles.compartirTextoWhatsapp]}>WhatsApp</Text>
+                </Pressable>
+              </View>
+            ) : null}
 
             {cargandoDetalle ? (
               <Text style={styles.mensaje}>Cargando detalle...</Text>
@@ -299,6 +342,13 @@ const styles = StyleSheet.create({
   saldo: { fontSize: 16, fontWeight: '700', color: '#b45309' },
   verDetalle: { fontSize: 12, color: '#2563eb' },
   modalContainer: { flex: 1, paddingHorizontal: 16 },
+  compartirFila: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  compartirBoton: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 8, borderWidth: 1 },
+  compartirSms: { borderColor: '#bfdbfe', backgroundColor: '#eff6ff' },
+  compartirWhatsapp: { borderColor: '#a7f3d0', backgroundColor: '#ecfdf5' },
+  compartirTexto: { fontSize: 13, fontWeight: '700' },
+  compartirTextoSms: { color: '#1d4ed8' },
+  compartirTextoWhatsapp: { color: '#047857' },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 },
   modalHeaderTexto: { flex: 1 },
   modalTitulo: { fontSize: 18, fontWeight: '700' },

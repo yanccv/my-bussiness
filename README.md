@@ -41,6 +41,10 @@ romper ni perder datos.
 
 **Morosos**
 - Ventas a crédito con saldo pendiente (`total − sum(pagos) > 0`).
+- Detalle por cliente con abono manual y botón **Pago completo** (un toque,
+  saldo exacto de la venta).
+- **Compartir deuda** por SMS o WhatsApp: texto plano con las compras
+  pendientes agrupadas por fecha, productos/cantidades/montos, abonos y saldo.
 
 **Reportes** (hub)
 - **Diario**: ventas del día agrupadas por producto, desglose contado/crédito,
