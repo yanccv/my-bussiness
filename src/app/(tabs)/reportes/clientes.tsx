@@ -20,9 +20,12 @@ function formatearFecha(fecha: string | null): string {
   if (Number.isNaN(d.getTime())) return fecha;
   const dia = d.getDate().toString().padStart(2, '0');
   const mes = (d.getMonth() + 1).toString().padStart(2, '0');
-  const hora = d.getHours().toString().padStart(2, '0');
+  const anio = d.getFullYear();
+  const horas24 = d.getHours();
   const min = d.getMinutes().toString().padStart(2, '0');
-  return `${dia}/${mes}/${d.getFullYear()} ${hora}:${min}`;
+  const periodo = horas24 >= 12 ? 'PM' : 'AM';
+  const horas12 = horas24 % 12 || 12;
+  return `${dia}/${mes}/${anio} ${horas12.toString().padStart(2, '0')}:${min} ${periodo}`;
 }
 
 const ETIQUETA_ESTADO: Record<string, string> = {

@@ -42,3 +42,21 @@ export function sumarDias(iso: string, dias: number): string {
   const fecha = new Date(y, m - 1, d + dias);
   return fechaIsoLocal(fecha);
 }
+
+
+export function hora12(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const horas24 = d.getHours();
+  const minutos = d.getMinutes().toString().padStart(2, '0');
+  const periodo = horas24 >= 12 ? 'PM' : 'AM';
+  const horas12 = horas24 % 12 || 12;
+  return `${horas12.toString().padStart(2, '0')}:${minutos} ${periodo}`;
+}
+
+export function fechaHora12(iso: string): string {
+  const fecha = isoADisplay(fechaIsoLocal(new Date(iso)));
+  const hora = hora12(iso);
+  if (!fecha) return hora || iso;
+  return hora ? `${fecha} ${hora}` : fecha;
+}

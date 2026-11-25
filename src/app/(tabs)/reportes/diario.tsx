@@ -47,7 +47,11 @@ function etiquetaFecha(clave: string): string {
 function hora(fechaIso: string): string {
   const d = new Date(fechaIso);
   if (Number.isNaN(d.getTime())) return '';
-  return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
+  const horas24 = d.getHours();
+  const min = d.getMinutes().toString().padStart(2, '0');
+  const periodo = horas24 >= 12 ? 'PM' : 'AM';
+  const horas12 = horas24 % 12 || 12;
+  return `${horas12.toString().padStart(2, '0')}:${min} ${periodo}`;
 }
 
 function moverDias(clave: string, dias: number): string {

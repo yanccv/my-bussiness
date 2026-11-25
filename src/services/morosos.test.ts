@@ -52,7 +52,7 @@ describe('textoDeudaCliente', () => {
     const fechas = texto.split('\n').filter((l) => /^\d{2}\/\d{2}\/\d{4}$/.test(l));
     expect(fechas).toEqual(['03/01/2026', '02/01/2026']);
     expect(texto).toContain('Total deuda: 150.00');
-    expect(texto.indexOf('16:00')).toBeLessThan(texto.indexOf('09:00'));
+    expect(texto.indexOf('04:00 PM')).toBeLessThan(texto.indexOf('09:00 AM'));
   });
 
   it('omite la linea de abono cuando no hubo pagos y usa un nombre generico', () => {

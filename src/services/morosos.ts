@@ -25,9 +25,11 @@ function fechaLocal(iso: string): string {
 function horaLocal(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const hora = d.getHours().toString().padStart(2, '0');
-  const min = d.getMinutes().toString().padStart(2, '0');
-  return `${hora}:${min}`;
+  const horas24 = d.getHours();
+  const minutos = d.getMinutes().toString().padStart(2, '0');
+  const periodo = horas24 >= 12 ? 'PM' : 'AM';
+  const horas12 = horas24 % 12 || 12;
+  return `${horas12.toString().padStart(2, '0')}:${minutos} ${periodo}`;
 }
 
 function tiempo(iso: string): number {

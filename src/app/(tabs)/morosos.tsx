@@ -24,17 +24,16 @@ interface ClienteConSaldo {
 
 function formatearFecha(fecha: string | null): string {
   if (!fecha) return '';
-  try {
-    const d = new Date(fecha);
-    return `${d.getDate().toString().padStart(2, '0')}/${(d.getMonth() + 1)
-      .toString()
-      .padStart(2, '0')}/${d.getFullYear()} ${d.getHours().toString().padStart(2, '0')}:${d
-      .getMinutes()
-      .toString()
-      .padStart(2, '0')}`;
-  } catch {
-    return fecha;
-  }
+  const d = new Date(fecha);
+  if (Number.isNaN(d.getTime())) return fecha;
+  const dia = d.getDate().toString().padStart(2, '0');
+  const mes = (d.getMonth() + 1).toString().padStart(2, '0');
+  const anio = d.getFullYear();
+  const horas24 = d.getHours();
+  const min = d.getMinutes().toString().padStart(2, '0');
+  const periodo = horas24 >= 12 ? 'PM' : 'AM';
+  const horas12 = horas24 % 12 || 12;
+  return `${dia}/${mes}/${anio} ${horas12.toString().padStart(2, '0')}:${min} ${periodo}`;
 }
 
 export default function MorososScreen() {

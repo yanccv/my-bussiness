@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { esFechaValida, isoADisplay, parsearFecha, sumarDias } from './fechas';
+import { esFechaValida, fechaHora12, hora12, isoADisplay, parsearFecha, sumarDias } from './fechas';
 
 describe('parsearFecha', () => {
   it('acepta DD/MM/AAAA', () => {
@@ -70,5 +70,26 @@ describe('sumarDias', () => {
 
   it('respeta el largo del mes', () => {
     expect(sumarDias('2026-03-01', -1)).toBe('2026-02-28');
+  });
+});
+
+
+describe('hora12', () => {
+  it('convierte a formato 12 horas con AM/PM', () => {
+    expect(hora12(new Date(2026, 0, 2, 0, 5).toISOString())).toBe('12:05 AM');
+    expect(hora12(new Date(2026, 0, 2, 9, 0).toISOString())).toBe('09:00 AM');
+    expect(hora12(new Date(2026, 0, 2, 12, 30).toISOString())).toBe('12:30 PM');
+    expect(hora12(new Date(2026, 0, 2, 16, 0).toISOString())).toBe('04:00 PM');
+    expect(hora12(new Date(2026, 0, 2, 23, 59).toISOString())).toBe('11:59 PM');
+  });
+
+  it('devuelve vacio si la fecha es invalida', () => {
+    expect(hora12('invalida')).toBe('');
+  });
+});
+
+describe('fechaHora12', () => {
+  it('combina fecha y hora en 12 horas', () => {
+    expect(fechaHora12(new Date(2026, 0, 2, 16, 0).toISOString())).toBe('02/01/2026 04:00 PM');
   });
 });
