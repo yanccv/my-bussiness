@@ -47,9 +47,10 @@ romper ni perder datos.
   pendientes agrupadas por fecha, productos/cantidades/montos, abonos y saldo.
 
 **Reportes** (hub)
-- **Diario**: ventas del día agrupadas por producto, desglose contado/crédito,
-  gastos por tipo y **cobros del período**, más el detalle de cada venta (con
-  opción de anular).
+- **Diario**: ventas del día agrupadas por producto (monto contado y crédito
+  por separado), desglose contado/crédito, gastos por tipo y **cobros del
+  período** separando ventas de hoy vs. anteriores, más el detalle de cada
+  venta (con opción de anular).
 - **Mensual**: matriz producto × día con totales por producto y por día.
 - **Por cliente**: historial completo con pagado, deuda y anulación.
 

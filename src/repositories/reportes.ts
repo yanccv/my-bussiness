@@ -100,7 +100,7 @@ export async function gastosParaReporte(desdeIso: string, hastaIso: string): Pro
 export async function pagosParaReporte(desdeIso: string, hastaIso: string): Promise<PagoParaReporte[]> {
   const db = getDb();
   const filas = await db
-    .select({ monto: pagos.monto, fecha_pago: pagos.fecha_pago })
+    .select({ monto: pagos.monto, fecha_pago: pagos.fecha_pago, fecha_venta: ventas.fecha_venta })
     .from(pagos)
     .innerJoin(ventas, eq(ventas.id, pagos.venta_id))
     .where(
@@ -113,5 +113,5 @@ export async function pagosParaReporte(desdeIso: string, hastaIso: string): Prom
     )
     .orderBy(pagos.fecha_pago);
 
-  return filas.map((f) => ({ monto: f.monto, fecha_pago: f.fecha_pago }));
+  return filas.map((f) => ({ monto: f.monto, fecha_pago: f.fecha_pago, fecha_venta: f.fecha_venta }));
 }

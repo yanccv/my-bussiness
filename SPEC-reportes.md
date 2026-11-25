@@ -79,6 +79,11 @@ export function resumenDiario(ventas: VentaParaReporte[], fechaLocal: string): R
   **crédito y contado**).
 - "Total vendido" = `SUM(ventas.total)` del periodo, **desglosado por
   `tipo`** (`contado` vs `credito`).
+- En el **reporte diario**, el agrupado por producto muestra el monto de
+  **contado** y de **crédito** en columnas separadas (`ProductoAgrupado.contado`
+  / `.credito`). El bloque **Cobros del día** separa lo cobrado a ventas del
+  propio día de lo cobrado a **ventas anteriores** (`resumenPagos(pagos, fecha)`
+  compara `fecha_venta` del pago con el día del reporte).
 - **Pagado por venta** (`pagadoDeVenta` en `services/ventas.ts`): las de
   **contado** ya están pagadas por su total aunque no tengan filas en `pagos`;
   a **crédito** se suma el libro de `pagos` y, si el estado es `cerrada`, se

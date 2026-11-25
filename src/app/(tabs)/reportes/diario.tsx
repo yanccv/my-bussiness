@@ -74,7 +74,7 @@ export default function ReporteDiarioScreen() {
     return {
       resumen: resumenDiario(paraReporte, fecha),
       gastos: resumenGastos(gastos),
-      cobros: resumenPagos(pagos),
+      cobros: resumenPagos(pagos, fecha),
       ventas,
     };
   }, [fecha]);
@@ -141,43 +141,59 @@ export default function ReporteDiarioScreen() {
           data={resumen?.productos ?? []}
           keyExtractor={(item) => item.productoId}
           ListHeaderComponent={
-            <View style={styles.tarjeta}>
-              <View style={styles.totalFila}>
-                <Text style={styles.totalLabel}>Total vendido</Text>
-                <Text style={styles.totalMonto}>{(resumen?.total ?? 0).toFixed(2)}</Text>
-              </View>
-              <View style={styles.desglose}>
-                <Text style={styles.desgloseTexto}>
-                  Contado: {(resumen?.totalContado ?? 0).toFixed(2)}
-                </Text>
-                <Text style={styles.desgloseTexto}>
-                  Crédito: {(resumen?.totalCredito ?? 0).toFixed(2)}
-                </Text>
-                <Text style={styles.desgloseTexto}>{resumen?.cantidadVentas ?? 0} ventas</Text>
-              </View>
-
-              <View style={styles.gastosBloque}>
-                <View style={styles.gastosFila}>
-                  <Text style={styles.totalLabel}>Cobros del día</Text>
-                  <Text style={styles.cobrosMonto}>{(cobros?.total ?? 0).toFixed(2)}</Text>
+            <View>
+              <View style={styles.tarjeta}>
+                <View style={styles.totalFila}>
+                  <Text style={styles.totalLabel}>Total vendido</Text>
+                  <Text style={styles.totalMonto}>{(resumen?.total ?? 0).toFixed(2)}</Text>
                 </View>
                 <View style={styles.desglose}>
-                  <Text style={styles.desgloseTexto}>Pagos recibidos de crédito</Text>
-                  <Text style={styles.desgloseTexto}>{cobros?.cantidad ?? 0} pago(s)</Text>
+                  <Text style={styles.desgloseTexto}>
+                    Contado: {(resumen?.totalContado ?? 0).toFixed(2)}
+                  </Text>
+                  <Text style={styles.desgloseTexto}>
+                    Crédito: {(resumen?.totalCredito ?? 0).toFixed(2)}
+                  </Text>
+                  <Text style={styles.desgloseTexto}>{resumen?.cantidadVentas ?? 0} ventas</Text>
                 </View>
-              </View>
 
-              <View style={styles.gastosBloque}>
-                <View style={styles.gastosFila}>
-                  <Text style={styles.totalLabel}>Gastos del día</Text>
-                  <Text style={styles.gastosMonto}>{(gastos?.total ?? 0).toFixed(2)}</Text>
+                <View style={styles.gastosBloque}>
+                  <View style={styles.gastosFila}>
+                    <Text style={styles.totalLabel}>Cobros del día</Text>
+                    <Text style={styles.cobrosMonto}>{(cobros?.total ?? 0).toFixed(2)}</Text>
+                  </View>
+                  <View style={styles.desglose}>
+                    <Text style={styles.desgloseTexto}>
+                      Ventas de hoy: {(cobros?.delDia ?? 0).toFixed(2)} ({cobros?.cantidadDelDia ?? 0})
+                    </Text>
+                    <Text style={styles.desgloseTexto}>
+                      Ventas anteriores: {(cobros?.anteriores ?? 0).toFixed(2)} ({cobros?.cantidadAnteriores ?? 0})
+                    </Text>
+                  </View>
                 </View>
-                <View style={styles.desglose}>
-                  <Text style={styles.desgloseTexto}>Productos: {(gastos?.totalProducto ?? 0).toFixed(2)}</Text>
-                  <Text style={styles.desgloseTexto}>Materia prima: {(gastos?.totalMateriaPrima ?? 0).toFixed(2)}</Text>
-                  <Text style={styles.desgloseTexto}>{gastos?.cantidad ?? 0} gastos</Text>
+
+                <View style={styles.gastosBloque}>
+                  <View style={styles.gastosFila}>
+                    <Text style={styles.totalLabel}>Gastos del día</Text>
+                    <Text style={styles.gastosMonto}>{(gastos?.total ?? 0).toFixed(2)}</Text>
+                  </View>
+                  <View style={styles.desglose}>
+                    <Text style={styles.desgloseTexto}>Productos: {(gastos?.totalProducto ?? 0).toFixed(2)}</Text>
+                    <Text style={styles.desgloseTexto}>Materia prima: {(gastos?.totalMateriaPrima ?? 0).toFixed(2)}</Text>
+                    <Text style={styles.desgloseTexto}>{gastos?.cantidad ?? 0} gastos</Text>
+                  </View>
                 </View>
               </View>
+              {(resumen?.productos.length ?? 0) > 0 ? (
+                <View style={styles.filaEncabezado}>
+                  <Text style={[styles.nombre, styles.encabezadoTexto]}>Producto</Text>
+                  <Text style={[styles.cantidad, styles.encabezadoTexto]}>Cant.</Text>
+                  <View style={styles.montos}>
+                    <Text style={[styles.montoContado, styles.encabezadoTexto]}>Contado</Text>
+                    <Text style={[styles.montoCredito, styles.encabezadoTexto]}>Crédito</Text>
+                  </View>
+                </View>
+              ) : null}
             </View>
           }
           ListEmptyComponent={
@@ -188,9 +204,10 @@ export default function ReporteDiarioScreen() {
               <Text style={styles.nombre} numberOfLines={1}>
                 {item.nombre}
               </Text>
-              <View style={styles.filaDerecha}>
-                <Text style={styles.cantidad}>{item.cantidad}</Text>
-                <Text style={styles.monto}>{item.monto.toFixed(2)}</Text>
+              <Text style={styles.cantidad}>{item.cantidad}</Text>
+              <View style={styles.montos}>
+                <Text style={styles.montoContado}>{item.contado.toFixed(2)}</Text>
+                <Text style={styles.montoCredito}>{item.credito.toFixed(2)}</Text>
               </View>
             </View>
           )}
@@ -280,11 +297,14 @@ const styles = StyleSheet.create({
   gastosFila: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   gastosMonto: { fontSize: 20, fontWeight: '800', color: '#b45309' },
   cobrosMonto: { fontSize: 20, fontWeight: '800', color: '#047857' },
-  fila: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e7eb' },
+  fila: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e7eb' },
+  filaEncabezado: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#d1d5db' },
+  encabezadoTexto: { fontSize: 11, fontWeight: '700', color: '#6b7280', textTransform: 'uppercase' },
   nombre: { flex: 1, fontSize: 15, fontWeight: '600' },
-  filaDerecha: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
   cantidad: { fontSize: 13, color: '#6b7280', minWidth: 32, textAlign: 'right' },
-  monto: { fontSize: 15, fontWeight: '700', minWidth: 64, textAlign: 'right' },
+  montos: { flexDirection: 'row', gap: 8 },
+  montoContado: { fontSize: 14, fontWeight: '700', minWidth: 60, textAlign: 'right', color: '#047857' },
+  montoCredito: { fontSize: 14, fontWeight: '700', minWidth: 60, textAlign: 'right', color: '#b45309' },
   ventasWrap: { marginTop: 16 },
   seccion: { fontSize: 13, fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', marginBottom: 8 },
   venta: { borderWidth: StyleSheet.hairlineWidth, borderColor: '#e5e7eb', borderRadius: 10, padding: 12, marginBottom: 10 },

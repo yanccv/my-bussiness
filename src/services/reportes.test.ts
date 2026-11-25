@@ -44,6 +44,12 @@ describe('resumenDiario', () => {
     expect(r.productos.map((p) => p.productoId)).toEqual(['p1', 'p2']);
   });
 
+  it('Separa el monto por producto entre contado y credito', () => {
+    const r = resumenDiario(ventas, '2026-01-15');
+    expect(r.productos.find((p) => p.productoId === 'p1')).toMatchObject({ contado: 20, credito: 12 });
+    expect(r.productos.find((p) => p.productoId === 'p2')).toMatchObject({ contado: 10, credito: 0 });
+  });
+
   it('desglosa el total del dia en contado y credito', () => {
     const r = resumenDiario(ventas, '2026-01-15');
     expect(r.total).toBe(42);
@@ -114,20 +120,46 @@ describe('resumenGastos', () => {
 });
 
 describe('resumenPagos', () => {
-  function pago(monto: number): PagoParaReporte {
-    return { monto, fecha_pago: new Date(2026, 2, 5, 10, 0, 0).toISOString() };
+  function pago(monto: number, fechaVenta?: Date): PagoParaReporte {
+    return {
+      monto,
+      fecha_pago: new Date(2026, 2, 5, 10, 0, 0).toISOString(),
+      ...(fechaVenta ? { fecha_venta: fechaVenta.toISOString() } : {}),
+    };
   }
 
   it('suma el total y cuenta los pagos', () => {
-    expect(resumenPagos([pago(100), pago(250.5)])).toEqual({ total: 350.5, cantidad: 2 });
+    expect(resumenPagos([pago(100), pago(250.5)])).toMatchObject({ total: 350.5, cantidad: 2 });
   });
 
   it('devuelve ceros sin pagos', () => {
-    expect(resumenPagos([])).toEqual({ total: 0, cantidad: 0 });
+    expect(resumenPagos([])).toMatchObject({ total: 0, cantidad: 0 });
   });
 
   it('redondea a 2 decimales', () => {
     expect(resumenPagos([pago(0.1), pago(0.2)]).total).toBe(0.3);
+  });
+
+  it('separa los abonos a ventas anteriores de los de ventas del dia', () => {
+    const res = resumenPagos(
+      [
+        pago(30, new Date(2026, 2, 5, 9, 0)),
+        pago(50, new Date(2026, 2, 3, 9, 0)),
+        pago(20, new Date(2026, 2, 4, 23, 30)),
+      ],
+      '2026-03-05',
+    );
+    expect(res.total).toBe(100);
+    expect(res.delDia).toBe(30);
+    expect(res.cantidadDelDia).toBe(1);
+    expect(res.anteriores).toBe(70);
+    expect(res.cantidadAnteriores).toBe(2);
+  });
+
+  it('sin fecha considera todos los pagos del periodo', () => {
+    const res = resumenPagos([pago(50, new Date(2026, 2, 3, 9, 0))]);
+    expect(res.delDia).toBe(50);
+    expect(res.anteriores).toBe(0);
   });
 });
 

@@ -21,6 +21,8 @@ export interface ProductoAgrupado {
   nombre: string;
   cantidad: number;
   monto: number;
+  contado: number;
+  credito: number;
 }
 
 export interface CeldaDia {
@@ -80,11 +82,16 @@ export interface ResumenGastos {
 export interface PagoParaReporte {
   monto: number;
   fecha_pago: string;
+  fecha_venta?: string;
 }
 
 export interface ResumenPagos {
   total: number;
   cantidad: number;
+  delDia: number;
+  anteriores: number;
+  cantidadDelDia: number;
+  cantidadAnteriores: number;
 }
 
 export interface RangoUtc {
@@ -125,12 +132,16 @@ export function resumenDiario(ventas: VentaParaReporte[], fecha: string): Resume
       if (actual) {
         actual.cantidad = redondear(actual.cantidad + linea.cantidad);
         actual.monto = redondear(actual.monto + linea.monto);
+        if (venta.tipo === 'contado') actual.contado = redondear(actual.contado + linea.monto);
+        else actual.credito = redondear(actual.credito + linea.monto);
       } else {
         acumulado.set(linea.productoId, {
           productoId: linea.productoId,
           nombre: linea.productoNombre,
           cantidad: redondear(linea.cantidad),
           monto: redondear(linea.monto),
+          contado: venta.tipo === 'contado' ? redondear(linea.monto) : 0,
+          credito: venta.tipo === 'credito' ? redondear(linea.monto) : 0,
         });
       }
     }
@@ -161,11 +172,31 @@ export function resumenGastos(gastos: GastoParaReporte[]): ResumenGastos {
   return { total, totalProducto, totalMateriaPrima, cantidad: gastos.length };
 }
 
-/** Cobros (abonos/pagos recibidos) del periodo: total y cantidad de pagos. */
-export function resumenPagos(pagos: PagoParaReporte[]): ResumenPagos {
+/**
+ * Cobros (abonos/pagos recibidos) del periodo. Con `fecha` (día local
+ * 'YYYY-MM-DD') separa lo cobrado de ventas del propio día de lo cobrado a
+ * ventas anteriores; sin fecha, todo se considera del día (reporte mensual).
+ */
+export function resumenPagos(pagos: PagoParaReporte[], fecha?: string): ResumenPagos {
   let total = 0;
-  for (const pago of pagos) total = redondear(total + pago.monto);
-  return { total, cantidad: pagos.length };
+  let delDia = 0;
+  let anteriores = 0;
+  let cantidadDelDia = 0;
+  let cantidadAnteriores = 0;
+
+  for (const pago of pagos) {
+    total = redondear(total + pago.monto);
+    const esDelDia = !fecha || !pago.fecha_venta || claveDia(pago.fecha_venta) === fecha;
+    if (esDelDia) {
+      delDia = redondear(delDia + pago.monto);
+      cantidadDelDia += 1;
+    } else {
+      anteriores = redondear(anteriores + pago.monto);
+      cantidadAnteriores += 1;
+    }
+  }
+
+  return { total, cantidad: pagos.length, delDia, anteriores, cantidadDelDia, cantidadAnteriores };
 }
 
 export function resumenMensual(ventas: VentaParaReporte[], anio: number, mes: number): ResumenMensual {
