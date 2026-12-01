@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getDb } from '@/db/client';
 import { pagos, ventas } from '@/db/schema';
 import { calcSaldo } from '@/services/totals';
+import { debeConvertirAContado } from '@/services/ventas';
 import { newId, nowIsoUtc } from './base';
 import { enqueueOutboxSync } from './outbox';
 
@@ -31,7 +32,7 @@ export async function registrarPago(input: RegistrarPagoInput): Promise<void> {
 
   db.transaction((tx) => {
     const venta = tx
-      .select({ id: ventas.id, total: ventas.total })
+      .select({ id: ventas.id, total: ventas.total, tipo: ventas.tipo, fecha_venta: ventas.fecha_venta })
       .from(ventas)
       .where(and(eq(ventas.id, input.ventaId), isNull(ventas.deleted_at)))
       .get();
@@ -49,6 +50,14 @@ export async function registrarPago(input: RegistrarPagoInput): Promise<void> {
     if (input.monto > saldoActual + TOLERANCIA) {
       throw new Error('El monto excede la deuda pendiente');
     }
+
+    const saldoNuevo = calcSaldo(venta.total, [...abonos, input.monto]);
+    const convertirAContado = debeConvertirAContado(
+      venta.tipo,
+      venta.fecha_venta,
+      now,
+      saldoNuevo,
+    );
 
     const pagoId = newId();
 
@@ -68,16 +77,28 @@ export async function registrarPago(input: RegistrarPagoInput): Promise<void> {
       })
       .run();
 
-    const saldoNuevo = calcSaldo(venta.total, [...abonos, input.monto]);
     tx.update(ventas)
       .set({
         saldo: Math.max(0, saldoNuevo),
         estado: saldoNuevo <= TOLERANCIA ? 'cerrada' : 'abierta',
+        ...(convertirAContado ? { tipo: 'contado' as const } : {}),
         updated_at: now,
         version: sql`${ventas.version} + 1`,
       })
       .where(eq(ventas.id, venta.id))
       .run();
+
+    if (convertirAContado) {
+      enqueueOutboxSync(
+        {
+          entity_type: 'venta',
+          entity_id: venta.id,
+          action: 'update',
+          payload: { tipo: 'contado' },
+        },
+        tx,
+      );
+    }
 
     enqueueOutboxSync(
       {

@@ -88,6 +88,9 @@ export function resumenDiario(ventas: VentaParaReporte[], fechaLocal: string): R
   hoy**: todos los cobros recibidos esa fecha (incluso abonos parciales), con
   cliente, fecha de la venta, total de la factura y monto cobrado, agrupados en
   **Ventas de hoy** y **Ventas anteriores** (`facturasPagadas`).
+  Además, para las facturas anteriores se muestra el **monto total por
+  producto** (`productosDeFacturasCobradas`, deduplicando ventas con varios
+  cobros), con cantidad y monto.
 - **Pagado por venta** (`pagadoDeVenta` en `services/ventas.ts`): las de
   **contado** ya están pagadas por su total aunque no tengan filas en `pagos`;
   a **crédito** se suma el libro de `pagos` y, si el estado es `cerrada`, se

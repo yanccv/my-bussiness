@@ -154,3 +154,56 @@ describe('payloads de sync con fecha real', () => {
     expect(ventaActualizada.saldo).toBe(0);
   });
 });
+
+
+describe('conversion de credito a contado el mismo dia', () => {
+  it('convierte y encola la venta al pagar el total el mismo dia', async () => {
+    const { db, records } = makeDb({
+      venta: { id: 'v1', total: 100, tipo: 'credito', fecha_venta: new Date().toISOString() },
+      abonos: [],
+    });
+    state.db = db;
+
+    await registrarPago({ ventaId: 'v1', clienteId: 'c1', monto: 100 });
+
+    const update = records.find((r) => r.kind === 'update' && r.table === ventas)!.values;
+    expect(update.tipo).toBe('contado');
+    expect(update.estado).toBe('cerrada');
+    expect(outboxPayload(records, 'venta').tipo).toBe('contado');
+  });
+
+  it('no convierte si la venta es de otro dia', async () => {
+    const { db, records } = makeDb({
+      venta: { id: 'v1', total: 100, tipo: 'credito', fecha_venta: '2020-01-01T12:00:00.000Z' },
+      abonos: [],
+    });
+    state.db = db;
+
+    await registrarPago({ ventaId: 'v1', clienteId: 'c1', monto: 100 });
+
+    const update = records.find((r) => r.kind === 'update' && r.table === ventas)!.values;
+    expect(update.tipo).toBeUndefined();
+    expect(records.some((r) => r.kind === 'insert' && r.table === outbox && r.values.entity_type === 'venta')).toBe(false);
+  });
+});
+
+
+describe('abono inicial completo', () => {
+  it('una venta de credito abonada por completo se crea como contado', async () => {
+    const { db, records } = makeDb();
+    state.db = db;
+
+    await crearVenta({
+      clienteId: 'c1',
+      tipo: 'credito',
+      lineas: [linea('p1', 1, 100)],
+      abono: 100,
+    });
+
+    const ventaRow = records.find((r) => r.kind === 'insert' && r.table === ventas)!.values;
+    expect(ventaRow.tipo).toBe('contado');
+    expect(ventaRow.estado).toBe('cerrada');
+    expect(ventaRow.saldo).toBe(0);
+    expect(outboxPayload(records, 'venta').tipo).toBe('contado');
+  });
+});

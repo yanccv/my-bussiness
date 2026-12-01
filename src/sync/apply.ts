@@ -63,6 +63,16 @@ export function applyEntityOp(op: OutboxOp, store: SyncStore, at: string): void 
           if (Math.abs(d) < 1e-9) continue;
           store.updateProductoStock(pid, d, at);
         }
+      } else if (op.action === 'update') {
+        const payload = op.payload as any;
+        if (typeof payload?.tipo === 'string') {
+          store.db
+            .update(ventas)
+            .set({ tipo: payload.tipo, updated_at: at })
+            .where(eq(ventas.id, op.entityId))
+            .run();
+          recalcularVentaDePago(store.db, op.entityId, at);
+        }
       }
       break;
     case 'pago':

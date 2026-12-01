@@ -4,6 +4,7 @@ import { cliente_area_venta, clientes, pagos, productos, venta_lineas, ventas } 
 import type { Venta, VentaLinea } from '@/db/schema';
 import { redondear } from '@/services/promociones';
 import {
+  debeConvertirAContado,
   estadoInicial,
   saldoInicial,
   type LineaResumen,
@@ -58,7 +59,8 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
     throw new Error('El abono no puede superar el total de la venta');
   }
   const saldo = saldoInicial(input.tipo, total, abono);
-  const estado = estadoInicial(input.tipo, total, abono);
+  const tipoFinal = debeConvertirAContado(input.tipo, now, now, saldo) ? 'contado' : input.tipo;
+  const estado = estadoInicial(tipoFinal, total, abono);
   const pagoId = abono > 0 ? newId() : null;
 
   db.transaction((tx) => {
@@ -68,7 +70,7 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
         cliente_id: input.clienteId,
         area_venta_id: areaId,
         numero: null,
-        tipo: input.tipo,
+        tipo: tipoFinal,
         estado,
         total,
         saldo,
@@ -115,7 +117,7 @@ export async function crearVenta(input: CrearVentaInput): Promise<string> {
           id,
           cliente_id: input.clienteId,
           area_venta_id: areaId,
-          tipo: input.tipo,
+          tipo: tipoFinal,
           total,
           saldo,
           estado,

@@ -5,7 +5,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAsyncData } from '@/hooks/data';
 import { gastosParaReporte, pagosParaReporte, ventasParaReporte } from '@/repositories/reportes';
 import { anularVenta, listVentasDelRango, type VentaConDetalle } from '@/repositories/ventas';
-import { facturasPagadas, rangoDiaUtc, resumenDiario, resumenGastos, resumenPagos, type FacturaPagada, type ResumenDiario, type ResumenGastos, type ResumenPagos } from '@/services/reportes';
+import { facturasPagadas, productosDeFacturasCobradas, rangoDiaUtc, resumenDiario, resumenGastos, resumenPagos, type FacturaPagada, type ProductoCobrado, type ResumenDiario, type ResumenGastos, type ResumenPagos } from '@/services/reportes';
 import { fechaIsoLocal, hoyIso } from '@/services/promociones';
 import { fechaHora12 } from '@/services/fechas';
 import { pagadoDeVenta } from '@/services/ventas';
@@ -37,6 +37,7 @@ interface DatosDia {
   gastos: ResumenGastos;
   cobros: ResumenPagos;
   facturas: { delDia: FacturaPagada[]; anteriores: FacturaPagada[] };
+  productosCobrados: ProductoCobrado[];
   ventas: VentaConDetalle[];
 }
 
@@ -78,6 +79,7 @@ export default function ReporteDiarioScreen() {
       gastos: resumenGastos(gastos),
       cobros: resumenPagos(pagos, fecha),
       facturas: facturasPagadas(pagos, fecha),
+      productosCobrados: productosDeFacturasCobradas(pagos, fecha),
       ventas,
     };
   }, [fecha]);
@@ -94,6 +96,7 @@ export default function ReporteDiarioScreen() {
   const gastos = data?.gastos;
   const cobros = data?.cobros;
   const facturas = data?.facturas;
+  const productosCobrados = data?.productosCobrados ?? [];
   const ventas = data?.ventas ?? [];
 
   const confirmarAnular = (venta: VentaConDetalle) => {
@@ -215,6 +218,21 @@ export default function ReporteDiarioScreen() {
                       {facturas.anteriores.map((f, i) => (
                         <FilaFactura key={`antes-${f.ventaId}-${i}`} factura={f} />
                       ))}
+                      {productosCobrados.length > 0 ? (
+                        <View style={styles.productosCobrados}>
+                          <Text style={styles.grupoTitulo}>Productos de ventas anteriores</Text>
+                          {productosCobrados.map((p) => (
+                            <View key={p.productoId} style={styles.facturaFila}>
+                              <Text style={styles.productoNombre} numberOfLines={1}>
+                                {p.nombre}
+                              </Text>
+                              <Text style={styles.facturaMonto}>
+                                {p.cantidad} u. · {p.monto.toFixed(2)}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                      ) : null}
                     </View>
                   ) : null}
                 </View>
@@ -354,6 +372,8 @@ const styles = StyleSheet.create({
   facturaCliente: { fontSize: 14, fontWeight: '600' },
   facturaMeta: { fontSize: 11, color: '#6b7280' },
   facturaMonto: { fontSize: 14, fontWeight: '700', color: '#047857' },
+  productoNombre: { flex: 1, fontSize: 14 },
+  productosCobrados: { marginTop: 8, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#e5e7eb' },
   ventasWrap: { marginTop: 16 },
   seccion: { fontSize: 13, fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', marginBottom: 8 },
   venta: { borderWidth: StyleSheet.hairlineWidth, borderColor: '#e5e7eb', borderRadius: 10, padding: 12, marginBottom: 10 },

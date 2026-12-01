@@ -5,6 +5,7 @@ import {
   rangoDiaUtc,
   rangoMesUtc,
   facturasPagadas,
+  productosDeFacturasCobradas,
   resumenDiario,
   resumenGastos,
   resumenMensual,
@@ -205,6 +206,7 @@ describe('facturasPagadas', () => {
         fechaVenta: new Date(2026, 2, 5, 9, 0).toISOString(),
         monto: 30,
         totalVenta: 100,
+        lineas: [],
       },
     ]);
     expect(grupos.anteriores.map((f) => f.clienteNombre)).toEqual(['Luis']);
@@ -212,5 +214,40 @@ describe('facturasPagadas', () => {
 
   it('devuelve grupos vacios si no hay cobros', () => {
     expect(facturasPagadas([], '2026-03-05')).toEqual({ delDia: [], anteriores: [] });
+  });
+});
+
+
+describe('productosDeFacturasCobradas', () => {
+  it('agrupa el monto por producto de facturas anteriores sin duplicar ventas', () => {
+    const pago = (ventaId: string, productoId: string, nombre: string): any => ({
+      monto: 20,
+      fecha_pago: new Date(2026, 2, 5, 10, 0).toISOString(),
+      fecha_venta: new Date(2026, 2, 1, 10, 0).toISOString(),
+      venta_id: ventaId,
+      cliente_nombre: 'Ana',
+      venta_total: 40,
+      lineas: [{ productoId, productoNombre: nombre, cantidad: 2, monto: 40 }],
+    });
+    expect(productosDeFacturasCobradas([pago('v1', 'p1', 'Pan'), pago('v1', 'p1', 'Pan')], '2026-03-05')).toEqual([
+      { productoId: 'p1', nombre: 'Pan', cantidad: 2, monto: 40 },
+    ]);
+  });
+
+  it('ignora facturas pagadas el mismo dia', () => {
+    expect(
+      productosDeFacturasCobradas(
+        [
+          {
+            monto: 20,
+            fecha_pago: new Date(2026, 2, 5, 10, 0).toISOString(),
+            fecha_venta: new Date(2026, 2, 5, 9, 0).toISOString(),
+            venta_id: 'hoy',
+            lineas: [{ productoId: 'p1', productoNombre: 'Pan', cantidad: 1, monto: 20 }],
+          },
+        ],
+        '2026-03-05',
+      ),
+    ).toEqual([]);
   });
 });

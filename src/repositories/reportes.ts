@@ -121,6 +121,33 @@ export async function pagosParaReporte(desdeIso: string, hastaIso: string): Prom
     )
     .orderBy(pagos.fecha_pago);
 
+  if (filas.length === 0) return [];
+
+  const ids = [...new Set(filas.map((f) => f.venta_id))];
+  const lineas = await db
+    .select({
+      venta_id: venta_lineas.venta_id,
+      producto_id: venta_lineas.producto_id,
+      cantidad: venta_lineas.cantidad,
+      subtotal: venta_lineas.subtotal,
+      nombre: sql<string>`COALESCE(${productos.nombre_corto}, ${productos.nombre})`,
+    })
+    .from(venta_lineas)
+    .leftJoin(productos, eq(productos.id, venta_lineas.producto_id))
+    .where(and(inArray(venta_lineas.venta_id, ids), isNull(venta_lineas.deleted_at)));
+
+  const porVenta = new Map<string, LineaReporte[]>();
+  for (const linea of lineas) {
+    const lista = porVenta.get(linea.venta_id) ?? [];
+    lista.push({
+      productoId: linea.producto_id,
+      productoNombre: linea.nombre ?? 'Producto eliminado',
+      cantidad: linea.cantidad,
+      monto: linea.subtotal,
+    });
+    porVenta.set(linea.venta_id, lista);
+  }
+
   return filas.map((f) => ({
     monto: f.monto,
     fecha_pago: f.fecha_pago,
@@ -128,5 +155,6 @@ export async function pagosParaReporte(desdeIso: string, hastaIso: string): Prom
     venta_id: f.venta_id,
     cliente_nombre: f.cliente_nombre,
     venta_total: f.venta_total,
+    lineas: porVenta.get(f.venta_id) ?? [],
   }));
 }

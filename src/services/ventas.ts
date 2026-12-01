@@ -1,4 +1,4 @@
-import { redondear, type ResultadoCalculo } from './promociones';
+import { fechaIsoLocal, redondear, type ResultadoCalculo } from './promociones';
 
 export type TipoVenta = 'credito' | 'contado';
 
@@ -245,6 +245,20 @@ export function estadoDesdeSaldo(tipo: TipoVenta, saldo: number): EstadoVenta {
  */
 export function estadoInicial(tipo: TipoVenta, total: number, abono = 0): EstadoVenta {
   return estadoDesdeSaldo(tipo, saldoInicial(tipo, total, abono));
+}
+
+/** Un crédito pagado del todo el mismo día de la venta pasa a ser contado. */
+export function debeConvertirAContado(
+  tipo: string,
+  fechaVentaIso: string,
+  fechaPagoIso: string,
+  saldoNuevo: number,
+): boolean {
+  return (
+    tipo === 'credito' &&
+    saldoNuevo <= TOLERANCIA_PAGO &&
+    fechaIsoLocal(new Date(fechaVentaIso)) === fechaIsoLocal(new Date(fechaPagoIso))
+  );
 }
 
 export interface VentaParaPagado {

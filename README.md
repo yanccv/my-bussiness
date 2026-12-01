@@ -47,12 +47,15 @@ romper ni perder datos.
   pendientes agrupadas por fecha, productos/cantidades/montos, abonos y saldo.
 - **Resumen de productos en deuda**: cantidades totales pendientes agrupadas
   por producto en el detalle del moroso.
+- Un crédito pagado por completo el mismo día se convierte automáticamente en
+  **contado** y se sincroniza; el cobro sigue visible en el reporte.
 
 **Reportes** (hub)
 - **Diario**: ventas del día agrupadas por producto (monto contado y crédito
   por separado), desglose contado/crédito, gastos por tipo y **cobros del
   período** separando ventas de hoy vs. anteriores (con lista de facturas
-  cobradas), más el detalle de cada venta (con opción de anular).
+  cobradas y monto por producto de las anteriores), más el detalle de cada
+  venta (con opción de anular).
 - **Mensual**: matriz producto × día con totales por producto y por día.
 - **Por cliente**: historial completo con pagado, deuda y anulación.
 

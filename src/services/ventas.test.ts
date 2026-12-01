@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calcularPromocion, type TipoDescuento } from './promociones';
+import { debeConvertirAContado } from './ventas';
 import {
   calcularVenta,
   carritoDeCliente,
@@ -377,3 +378,21 @@ function lineaDe(resumen: ResumenVenta, productoId: string): LineaResumen {
   if (!linea) throw new Error(`no hay linea para ${productoId}`);
   return linea;
 }
+
+
+describe('debeConvertirAContado', () => {
+  const pago = new Date(2026, 2, 5, 10, 0).toISOString();
+
+  it('convierte credito pagado completo el mismo dia', () => {
+    expect(debeConvertirAContado('credito', new Date(2026, 2, 5, 9, 0).toISOString(), pago, 0)).toBe(true);
+  });
+
+  it('no convierte si la venta es de otro dia', () => {
+    expect(debeConvertirAContado('credito', new Date(2026, 2, 4, 9, 0).toISOString(), pago, 0)).toBe(false);
+  });
+
+  it('no convierte si queda saldo o la venta ya es de contado', () => {
+    expect(debeConvertirAContado('credito', new Date(2026, 2, 5, 9, 0).toISOString(), pago, 10)).toBe(false);
+    expect(debeConvertirAContado('contado', new Date(2026, 2, 5, 9, 0).toISOString(), pago, 0)).toBe(false);
+  });
+});

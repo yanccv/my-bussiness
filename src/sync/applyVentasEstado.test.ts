@@ -237,3 +237,18 @@ describe('reparar ops de venta/pago ya aplicadas', () => {
     expect(rowsVentas[0].saldo).toBe(0);
   });
 });
+
+
+describe('actualizacion de tipo de venta desde el sync', () => {
+  it('una op update convierte credito en contado y cierra la venta', () => {
+    const { store, rowsVentas } = makeStore({
+      venta: { id: 'v1', tipo: 'credito', total: 100, saldo: 100, estado: 'abierta' },
+    });
+
+    applyOp(op({ action: 'update', payload: { tipo: 'contado' } }), store);
+
+    expect(rowsVentas[0].tipo).toBe('contado');
+    expect(rowsVentas[0].estado).toBe('cerrada');
+    expect(rowsVentas[0].saldo).toBe(0);
+  });
+});

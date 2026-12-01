@@ -86,6 +86,7 @@ export interface PagoParaReporte {
   venta_id?: string;
   cliente_nombre?: string;
   venta_total?: number;
+  lineas?: LineaReporte[];
 }
 
 export interface FacturaPagada {
@@ -94,6 +95,7 @@ export interface FacturaPagada {
   fechaVenta: string;
   monto: number;
   totalVenta: number;
+  lineas: LineaReporte[];
 }
 
 export interface ResumenPagos {
@@ -198,12 +200,50 @@ export function facturasPagadas(
       fechaVenta: pago.fecha_venta ?? pago.fecha_pago,
       monto: pago.monto,
       totalVenta: pago.venta_total ?? 0,
+      lineas: pago.lineas ?? [],
     };
     if (claveDia(factura.fechaVenta) === fecha) delDia.push(factura);
     else anteriores.push(factura);
   }
 
   return { delDia, anteriores };
+}
+
+/** Montos por producto de las facturas anteriores cobradas en el día. */
+export function productosDeFacturasCobradas(
+  pagos: PagoParaReporte[],
+  fecha: string,
+): ProductoCobrado[] {
+  const acumulado = new Map<string, ProductoCobrado>();
+  const vistas = new Set<string>();
+
+  for (const factura of facturasPagadas(pagos, fecha).anteriores) {
+    if (vistas.has(factura.ventaId)) continue;
+    vistas.add(factura.ventaId);
+    for (const linea of factura.lineas) {
+      const actual = acumulado.get(linea.productoId);
+      if (actual) {
+        actual.cantidad += linea.cantidad;
+        actual.monto += linea.monto;
+      } else {
+        acumulado.set(linea.productoId, {
+          productoId: linea.productoId,
+          nombre: linea.productoNombre,
+          cantidad: linea.cantidad,
+          monto: linea.monto,
+        });
+      }
+    }
+  }
+
+  return [...acumulado.values()].sort((a, b) => b.monto - a.monto || a.nombre.localeCompare(b.nombre));
+}
+
+export interface ProductoCobrado {
+  productoId: string;
+  nombre: string;
+  cantidad: number;
+  monto: number;
 }
 
 /**
