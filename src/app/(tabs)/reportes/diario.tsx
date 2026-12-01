@@ -5,8 +5,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAsyncData } from '@/hooks/data';
 import { gastosParaReporte, pagosParaReporte, ventasParaReporte } from '@/repositories/reportes';
 import { anularVenta, listVentasDelRango, type VentaConDetalle } from '@/repositories/ventas';
-import { rangoDiaUtc, resumenDiario, resumenGastos, resumenPagos, type ResumenDiario, type ResumenGastos, type ResumenPagos } from '@/services/reportes';
+import { facturasPagadas, rangoDiaUtc, resumenDiario, resumenGastos, resumenPagos, type FacturaPagada, type ResumenDiario, type ResumenGastos, type ResumenPagos } from '@/services/reportes';
 import { fechaIsoLocal, hoyIso } from '@/services/promociones';
+import { fechaHora12 } from '@/services/fechas';
 import { pagadoDeVenta } from '@/services/ventas';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -35,6 +36,7 @@ interface DatosDia {
   resumen: ResumenDiario;
   gastos: ResumenGastos;
   cobros: ResumenPagos;
+  facturas: { delDia: FacturaPagada[]; anteriores: FacturaPagada[] };
   ventas: VentaConDetalle[];
 }
 
@@ -75,6 +77,7 @@ export default function ReporteDiarioScreen() {
       resumen: resumenDiario(paraReporte, fecha),
       gastos: resumenGastos(gastos),
       cobros: resumenPagos(pagos, fecha),
+      facturas: facturasPagadas(pagos, fecha),
       ventas,
     };
   }, [fecha]);
@@ -90,6 +93,7 @@ export default function ReporteDiarioScreen() {
   const resumen = data?.resumen;
   const gastos = data?.gastos;
   const cobros = data?.cobros;
+  const facturas = data?.facturas;
   const ventas = data?.ventas ?? [];
 
   const confirmarAnular = (venta: VentaConDetalle) => {
@@ -194,6 +198,27 @@ export default function ReporteDiarioScreen() {
                   </View>
                 </View>
               ) : null}
+              {facturas && (facturas.delDia.length > 0 || facturas.anteriores.length > 0) ? (
+                <View style={styles.facturasWrap}>
+                  <Text style={styles.seccion}>Facturas cobradas hoy</Text>
+                  {facturas.delDia.length > 0 ? (
+                    <View style={styles.grupoFacturas}>
+                      <Text style={styles.grupoTitulo}>Ventas de hoy ({facturas.delDia.length})</Text>
+                      {facturas.delDia.map((f, i) => (
+                        <FilaFactura key={`hoy-${f.ventaId}-${i}`} factura={f} />
+                      ))}
+                    </View>
+                  ) : null}
+                  {facturas.anteriores.length > 0 ? (
+                    <View style={styles.grupoFacturas}>
+                      <Text style={styles.grupoTitulo}>Ventas anteriores ({facturas.anteriores.length})</Text>
+                      {facturas.anteriores.map((f, i) => (
+                        <FilaFactura key={`antes-${f.ventaId}-${i}`} factura={f} />
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           }
           ListEmptyComponent={
@@ -223,6 +248,22 @@ export default function ReporteDiarioScreen() {
           }
         />
       )}
+    </View>
+  );
+}
+
+function FilaFactura({ factura }: { factura: FacturaPagada }) {
+  return (
+    <View style={styles.facturaFila}>
+      <View style={styles.facturaMain}>
+        <Text style={styles.facturaCliente} numberOfLines={1}>
+          {factura.clienteNombre}
+        </Text>
+        <Text style={styles.facturaMeta}>
+          {fechaHora12(factura.fechaVenta)} · Total {factura.totalVenta.toFixed(2)}
+        </Text>
+      </View>
+      <Text style={styles.facturaMonto}>{factura.monto.toFixed(2)}</Text>
     </View>
   );
 }
@@ -305,6 +346,14 @@ const styles = StyleSheet.create({
   montos: { flexDirection: 'row', gap: 8 },
   montoContado: { fontSize: 14, fontWeight: '700', minWidth: 60, textAlign: 'right', color: '#047857' },
   montoCredito: { fontSize: 14, fontWeight: '700', minWidth: 60, textAlign: 'right', color: '#b45309' },
+  facturasWrap: { marginTop: 16 },
+  grupoFacturas: { marginBottom: 10 },
+  grupoTitulo: { fontSize: 12, fontWeight: '700', color: '#047857', marginBottom: 4 },
+  facturaFila: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e7eb' },
+  facturaMain: { flex: 1, gap: 2 },
+  facturaCliente: { fontSize: 14, fontWeight: '600' },
+  facturaMeta: { fontSize: 11, color: '#6b7280' },
+  facturaMonto: { fontSize: 14, fontWeight: '700', color: '#047857' },
   ventasWrap: { marginTop: 16 },
   seccion: { fontSize: 13, fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', marginBottom: 8 },
   venta: { borderWidth: StyleSheet.hairlineWidth, borderColor: '#e5e7eb', borderRadius: 10, padding: 12, marginBottom: 10 },

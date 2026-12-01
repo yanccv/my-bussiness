@@ -4,6 +4,7 @@ import {
   diasDelMes,
   rangoDiaUtc,
   rangoMesUtc,
+  facturasPagadas,
   resumenDiario,
   resumenGastos,
   resumenMensual,
@@ -182,5 +183,34 @@ describe('rangos UTC', () => {
     expect(new Date(desde).getDate()).toBe(1);
     expect(claveDia(desde)).toBe('2026-03-01');
     expect(claveDia(hasta)).toBe('2026-04-01');
+  });
+});
+
+
+describe('facturasPagadas', () => {
+  it('separa los cobros del dia de los de ventas anteriores', () => {
+    const base = { fecha_pago: new Date(2026, 2, 5, 10, 0).toISOString() };
+    const grupos = facturasPagadas(
+      [
+        { ...base, venta_id: 'v1', cliente_nombre: 'Ana', venta_total: 100, fecha_venta: new Date(2026, 2, 5, 9, 0).toISOString(), monto: 30 },
+        { ...base, venta_id: 'v2', cliente_nombre: 'Luis', venta_total: 200, fecha_venta: new Date(2026, 2, 1, 9, 0).toISOString(), monto: 50 },
+      ],
+      '2026-03-05',
+    );
+
+    expect(grupos.delDia).toEqual([
+      {
+        ventaId: 'v1',
+        clienteNombre: 'Ana',
+        fechaVenta: new Date(2026, 2, 5, 9, 0).toISOString(),
+        monto: 30,
+        totalVenta: 100,
+      },
+    ]);
+    expect(grupos.anteriores.map((f) => f.clienteNombre)).toEqual(['Luis']);
+  });
+
+  it('devuelve grupos vacios si no hay cobros', () => {
+    expect(facturasPagadas([], '2026-03-05')).toEqual({ delDia: [], anteriores: [] });
   });
 });

@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { getDb } from '@/db/client';
-import { gastos, pagos, productos, venta_lineas, ventas } from '@/db/schema';
+import { clientes, gastos, pagos, productos, venta_lineas, ventas } from '@/db/schema';
 import type { GastoParaReporte, LineaReporte, PagoParaReporte, VentaParaReporte } from '@/services/reportes';
 import type { TipoGasto } from '@/services/gastos';
 import type { TipoVenta } from '@/services/ventas';
@@ -100,9 +100,17 @@ export async function gastosParaReporte(desdeIso: string, hastaIso: string): Pro
 export async function pagosParaReporte(desdeIso: string, hastaIso: string): Promise<PagoParaReporte[]> {
   const db = getDb();
   const filas = await db
-    .select({ monto: pagos.monto, fecha_pago: pagos.fecha_pago, fecha_venta: ventas.fecha_venta })
+    .select({
+      monto: pagos.monto,
+      fecha_pago: pagos.fecha_pago,
+      fecha_venta: ventas.fecha_venta,
+      venta_id: ventas.id,
+      cliente_nombre: clientes.nombre,
+      venta_total: ventas.total,
+    })
     .from(pagos)
     .innerJoin(ventas, eq(ventas.id, pagos.venta_id))
+    .innerJoin(clientes, eq(clientes.id, ventas.cliente_id))
     .where(
       and(
         gte(pagos.fecha_pago, desdeIso),
@@ -113,5 +121,12 @@ export async function pagosParaReporte(desdeIso: string, hastaIso: string): Prom
     )
     .orderBy(pagos.fecha_pago);
 
-  return filas.map((f) => ({ monto: f.monto, fecha_pago: f.fecha_pago, fecha_venta: f.fecha_venta }));
+  return filas.map((f) => ({
+    monto: f.monto,
+    fecha_pago: f.fecha_pago,
+    fecha_venta: f.fecha_venta,
+    venta_id: f.venta_id,
+    cliente_nombre: f.cliente_nombre,
+    venta_total: f.venta_total,
+  }));
 }

@@ -83,6 +83,17 @@ export interface PagoParaReporte {
   monto: number;
   fecha_pago: string;
   fecha_venta?: string;
+  venta_id?: string;
+  cliente_nombre?: string;
+  venta_total?: number;
+}
+
+export interface FacturaPagada {
+  ventaId: string;
+  clienteNombre: string;
+  fechaVenta: string;
+  monto: number;
+  totalVenta: number;
 }
 
 export interface ResumenPagos {
@@ -170,6 +181,29 @@ export function resumenGastos(gastos: GastoParaReporte[]): ResumenGastos {
   }
 
   return { total, totalProducto, totalMateriaPrima, cantidad: gastos.length };
+}
+
+/** Facturas con cobros recibidos en el día, separadas por fecha de la venta. */
+export function facturasPagadas(
+  pagos: PagoParaReporte[],
+  fecha: string,
+): { delDia: FacturaPagada[]; anteriores: FacturaPagada[] } {
+  const delDia: FacturaPagada[] = [];
+  const anteriores: FacturaPagada[] = [];
+
+  for (const pago of pagos) {
+    const factura: FacturaPagada = {
+      ventaId: pago.venta_id ?? '',
+      clienteNombre: pago.cliente_nombre ?? 'Cliente',
+      fechaVenta: pago.fecha_venta ?? pago.fecha_pago,
+      monto: pago.monto,
+      totalVenta: pago.venta_total ?? 0,
+    };
+    if (claveDia(factura.fechaVenta) === fecha) delDia.push(factura);
+    else anteriores.push(factura);
+  }
+
+  return { delDia, anteriores };
 }
 
 /**
