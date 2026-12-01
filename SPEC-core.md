@@ -181,6 +181,10 @@ obvios y cuestan una compilación de ~25 min cada vez que se olvidan:
   compra se listan producto, cantidad, precio unitario y monto, el abono si lo
   hubo y el saldo pendiente; al final, el total de la deuda. Se abre con
   `expo-linking` (`sms:?body=` / `https://wa.me/?text=`). No modifica datos.
+- **Productos en deuda (Morosos)**: además del detalle por compra, la pantalla
+  de detalle de un moroso muestra un resumen agrupado por producto con la
+  **cantidad total pendiente** (`productosEnDeuda`, suma de líneas de ventas no
+  anuladas con saldo > 0) y el monto correspondiente.
 - **Reporte diario — detalle de ventas**: además del resumen (total, contado/crédito, productos agrupados), el reporte diario lista cada **venta del día** (cliente, hora, tipo, estado, líneas, pagado y deuda) y permite **anular** una venta con confirmación (soft-delete: pasa a `anulada`, deja de contar en reportes/morosos y **devuelve el stock** de sus líneas; el historial se conserva). Las ventas anuladas se muestran atenuadas y sin botón. Misma operación que en «Ventas por cliente» (`anularVenta`).
 - **Gastos en reportes**: los reportes **diario** y **mensual** muestran el **desglose de gastos por tipo** (`producto` / `materia_prima`) del periodo, con total y número de gastos (gastos no anulados). El diario lo calcula para el día mostrado y el mensual para el mes seleccionado (`gastosParaReporte` + `resumenGastos`). No hay cálculo de «neto» (ventas − gastos) todavía.
 - **Cobros en reportes**: los reportes **diario** y **mensual** muestran los **cobros del periodo** (dinero recibido de clientes por abonos/pagos de sus créditos, incluido el abono inicial), con total y cantidad de pagos. Se calculan con `pagosParaReporte` + `resumenPagos` y excluyen los pagos de ventas anuladas. Es distinto de «total vendido» (que cuenta la venta completa en su fecha, no el efectivo cobrado). No hay cálculo de «neto» todavía.

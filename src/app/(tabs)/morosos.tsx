@@ -8,7 +8,7 @@ import { useAsyncData } from '@/hooks/data';
 import { listClientes } from '@/repositories/clientes';
 import { saldoCliente, listVentasDeCliente, type VentaConDetalle } from '@/repositories/ventas';
 import { registrarPago } from '@/repositories/pagos';
-import { textoDeudaCliente, urlCompartirDeuda } from '@/services/morosos';
+import { productosEnDeuda, textoDeudaCliente, urlCompartirDeuda } from '@/services/morosos';
 import {
   paddingInferiorRequerido,
   paddingSuperiorRequerido,
@@ -145,6 +145,7 @@ export default function MorososScreen() {
 
   const totalMorosos = (data ?? []).reduce((acc, c) => acc + c.saldo, 0);
   const deudaDetalle = detalle.reduce((acc, v) => acc + (v.saldo ?? 0), 0);
+  const productosDeuda = productosEnDeuda(detalle);
 
   return (
     <View style={styles.container}>
@@ -203,25 +204,6 @@ export default function MorososScreen() {
               </Pressable>
             </View>
 
-            {!cargandoDetalle && detalle.length > 0 ? (
-              <View style={styles.compartirFila}>
-                <Pressable
-                  style={[styles.compartirBoton, styles.compartirSms]}
-                  onPress={() => compartirDeuda('sms')}
-                >
-                  <MaterialCommunityIcons name="message-text-outline" size={16} color="#1d4ed8" />
-                  <Text style={[styles.compartirTexto, styles.compartirTextoSms]}>SMS</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.compartirBoton, styles.compartirWhatsapp]}
-                  onPress={() => compartirDeuda('whatsapp')}
-                >
-                  <MaterialCommunityIcons name="whatsapp" size={16} color="#047857" />
-                  <Text style={[styles.compartirTexto, styles.compartirTextoWhatsapp]}>WhatsApp</Text>
-                </Pressable>
-              </View>
-            ) : null}
-
             {cargandoDetalle ? (
               <Text style={styles.mensaje}>Cargando detalle...</Text>
             ) : detalle.length === 0 ? (
@@ -230,6 +212,41 @@ export default function MorososScreen() {
               <FlatList
                 data={detalle}
                 keyExtractor={(item) => item.id}
+                ListHeaderComponent={
+                  <View>
+                    <View style={styles.compartirFila}>
+                      <Pressable
+                        style={[styles.compartirBoton, styles.compartirSms]}
+                        onPress={() => compartirDeuda('sms')}
+                      >
+                        <MaterialCommunityIcons name="message-text-outline" size={16} color="#1d4ed8" />
+                        <Text style={[styles.compartirTexto, styles.compartirTextoSms]}>SMS</Text>
+                      </Pressable>
+                      <Pressable
+                        style={[styles.compartirBoton, styles.compartirWhatsapp]}
+                        onPress={() => compartirDeuda('whatsapp')}
+                      >
+                        <MaterialCommunityIcons name="whatsapp" size={16} color="#047857" />
+                        <Text style={[styles.compartirTexto, styles.compartirTextoWhatsapp]}>WhatsApp</Text>
+                      </Pressable>
+                    </View>
+                    {productosDeuda.length > 0 ? (
+                      <View style={styles.productosResumen}>
+                        <Text style={styles.productosTitulo}>Productos en deuda</Text>
+                        {productosDeuda.map((p) => (
+                          <View key={p.productoId} style={styles.productoFila}>
+                            <Text style={styles.productoNombre} numberOfLines={1}>
+                              {p.nombre}
+                            </Text>
+                            <Text style={styles.productoCantidad}>
+                              {p.cantidad} u. · {p.monto.toFixed(2)}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+                }
                 renderItem={({ item }) => (
                   <View style={styles.ventaContainer}>
                     <View style={styles.ventaHeader}>
@@ -348,6 +365,11 @@ const styles = StyleSheet.create({
   compartirTexto: { fontSize: 13, fontWeight: '700' },
   compartirTextoSms: { color: '#1d4ed8' },
   compartirTextoWhatsapp: { color: '#047857' },
+  productosResumen: { marginBottom: 12, padding: 10, borderRadius: 8, backgroundColor: '#f9fafb', borderWidth: StyleSheet.hairlineWidth, borderColor: '#e5e7eb' },
+  productosTitulo: { fontSize: 12, fontWeight: '700', color: '#374151', textTransform: 'uppercase', marginBottom: 6 },
+  productoFila: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingVertical: 4 },
+  productoNombre: { flex: 1, fontSize: 14, color: '#111827' },
+  productoCantidad: { fontSize: 13, fontWeight: '700', color: '#111827' },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 },
   modalHeaderTexto: { flex: 1 },
   modalTitulo: { fontSize: 18, fontWeight: '700' },

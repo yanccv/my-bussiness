@@ -45,6 +45,8 @@ romper ni perder datos.
   saldo exacto de la venta).
 - **Compartir deuda** por SMS o WhatsApp: texto plano con las compras
   pendientes agrupadas por fecha, productos/cantidades/montos, abonos y saldo.
+- **Resumen de productos en deuda**: cantidades totales pendientes agrupadas
+  por producto en el detalle del moroso.
 
 **Reportes** (hub)
 - **Diario**: ventas del día agrupadas por producto (monto contado y crédito

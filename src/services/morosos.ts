@@ -1,4 +1,5 @@
 export interface LineaParaDeuda {
+  producto_id?: string;
   cantidad: number;
   productoNombre: string;
   precio_unitario: number;
@@ -85,4 +86,40 @@ export type MedioCompartir = 'sms' | 'whatsapp';
 export function urlCompartirDeuda(medio: MedioCompartir, texto: string): string {
   const codificado = encodeURIComponent(texto);
   return medio === 'sms' ? `sms:?body=${codificado}` : `https://wa.me/?text=${codificado}`;
+}
+
+
+export interface ProductoEnDeuda {
+  productoId: string;
+  nombre: string;
+  cantidad: number;
+  monto: number;
+}
+
+/** Productos pendientes de pago del cliente, con la cantidad total de cada uno. */
+export function productosEnDeuda(ventas: VentaParaDeuda[]): ProductoEnDeuda[] {
+  const acumulado = new Map<string, ProductoEnDeuda>();
+
+  for (const venta of ventas) {
+    if (venta.estado === 'anulada' || (venta.saldo ?? 0) <= 1e-9) continue;
+    for (const linea of venta.lineas) {
+      const clave = linea.producto_id ?? linea.productoNombre;
+      const actual = acumulado.get(clave);
+      if (actual) {
+        actual.cantidad += linea.cantidad;
+        actual.monto += linea.subtotal;
+      } else {
+        acumulado.set(clave, {
+          productoId: clave,
+          nombre: linea.productoNombre,
+          cantidad: linea.cantidad,
+          monto: linea.subtotal,
+        });
+      }
+    }
+  }
+
+  return [...acumulado.values()].sort(
+    (a, b) => b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre),
+  );
 }

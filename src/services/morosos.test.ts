@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { textoDeudaCliente, urlCompartirDeuda, type VentaParaDeuda } from './morosos';
+import { productosEnDeuda, textoDeudaCliente, urlCompartirDeuda, type VentaParaDeuda } from './morosos';
 
 function venta(parcial: Partial<VentaParaDeuda> = {}): VentaParaDeuda {
   return {
@@ -73,5 +73,39 @@ describe('urlCompartirDeuda', () => {
     expect(urlCompartirDeuda('whatsapp', 'Deuda: 70.00')).toBe(
       'https://wa.me/?text=Deuda%3A%2070.00',
     );
+  });
+});
+
+
+describe('productosEnDeuda', () => {
+  it('suma la cantidad del mismo producto en varias compras pendientes', () => {
+    const grupos = productosEnDeuda([
+      venta({
+        saldo: 70,
+        lineas: [
+          { producto_id: 'p1', cantidad: 2, productoNombre: 'Pan', precio_unitario: 30, subtotal: 60 },
+        ],
+      }),
+      venta({
+        saldo: 50,
+        lineas: [
+          { producto_id: 'p1', cantidad: 3, productoNombre: 'Pan', precio_unitario: 30, subtotal: 90 },
+          { producto_id: 'p2', cantidad: 1, productoNombre: 'Leche', precio_unitario: 50, subtotal: 50 },
+        ],
+      }),
+    ]);
+    expect(grupos).toEqual([
+      { productoId: 'p1', nombre: 'Pan', cantidad: 5, monto: 150 },
+      { productoId: 'p2', nombre: 'Leche', cantidad: 1, monto: 50 },
+    ]);
+  });
+
+  it('ignora compras pagadas y anuladas', () => {
+    expect(
+      productosEnDeuda([
+        venta({ saldo: 0, estado: 'cerrada' }),
+        venta({ estado: 'anulada' }),
+      ]),
+    ).toEqual([]);
   });
 });
